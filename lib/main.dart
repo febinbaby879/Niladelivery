@@ -23,8 +23,7 @@ Future<void> main() async {
 
   try {
     await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
+        options: DefaultFirebaseOptions.currentPlatform);
     AppLogger.info('Startup', 'Firebase initialized successfully.');
   } catch (e, st) {
     AppLogger.error('FirebaseInit', e, st);

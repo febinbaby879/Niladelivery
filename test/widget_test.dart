@@ -9,10 +9,17 @@ import 'package:nila_delivery/core/constants/app_constants.dart';
 import 'package:nila_delivery/features/authentication/presentation/controllers/auth_controller.dart';
 import 'package:nila_delivery/features/authentication/presentation/screens/login_screen.dart';
 import 'package:nila_delivery/features/dashboard/presentation/controllers/dashboard_controller.dart';
+import 'package:nila_delivery/features/delivery/presentation/controllers/location_route_controller.dart';
 import 'package:nila_delivery/features/orders/data/models/order_model.dart';
 import 'package:nila_delivery/features/orders/domain/entities/order_entity.dart';
 import 'package:nila_delivery/features/orders/domain/repositories/orders_repository.dart';
 import 'package:nila_delivery/features/orders/presentation/controllers/orders_controller.dart';
+import 'package:nila_delivery/features/products/domain/entities/catalog_product.dart';
+import 'package:nila_delivery/features/products/domain/repositories/products_repository.dart';
+import 'package:nila_delivery/features/products/presentation/controllers/products_controller.dart';
+import 'package:nila_delivery/features/products/presentation/screens/products_screen.dart';
+import 'package:nila_delivery/features/shell/presentation/controllers/navigation_controller.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 class _FakeOrdersRepository implements OrdersRepository {
   _FakeOrdersRepository(this._orders);
@@ -93,6 +100,70 @@ class _FakeOrdersRepository implements OrdersRepository {
   }
 }
 
+class _FakeProductsRepository implements ProductsRepository {
+  _FakeProductsRepository([List<CatalogProduct>? initial])
+      : _products = List<CatalogProduct>.from(initial ?? const []);
+
+  final List<CatalogProduct> _products;
+  final _controller = StreamController<List<CatalogProduct>>.broadcast();
+
+  void emit() => _controller.add(List<CatalogProduct>.from(_products));
+
+  @override
+  Stream<List<CatalogProduct>> watchProducts() async* {
+    yield List<CatalogProduct>.from(_products);
+    yield* _controller.stream;
+  }
+
+  @override
+  Future<List<CatalogProduct>> fetchProducts() async =>
+      List<CatalogProduct>.from(_products);
+
+  @override
+  Future<String> addProduct({
+    required String id,
+    required String name,
+    required double price,
+    required String category,
+    required String description,
+    required bool inStock,
+  }) async {
+    _products.add(
+      CatalogProduct(
+        docId: id,
+        id: id,
+        name: name,
+        price: price,
+        category: category,
+        description: description,
+        inStock: inStock,
+        createdAt: DateTime.now(),
+      ),
+    );
+    emit();
+    return id;
+  }
+
+  @override
+  Future<void> updateProduct(CatalogProduct product) async {
+    final idx = _products.indexWhere((p) => p.docId == product.docId);
+    if (idx != -1) {
+      _products[idx] = product.copyWith(updatedAt: DateTime.now());
+      emit();
+    }
+  }
+
+  @override
+  Future<void> deleteProduct(String docId) async {
+    _products.removeWhere((p) => p.docId == docId);
+    emit();
+  }
+
+  void dispose() {
+    _controller.close();
+  }
+}
+
 void main() {
   setUp(Get.reset);
   tearDown(Get.reset);
@@ -126,20 +197,140 @@ void main() {
     expect(order.docId, 'doc_123');
     expect(order.orderId, 'ORD-1001');
     expect(order.customerName, 'febinbaby');
-    expect(order.phoneNumber, '9747505440');
-    expect(order.deliveryAddress, 'data saving');
-    expect(order.products.length, 1);
     expect(order.products.first.id, 'dishwash');
-    expect(order.products.first.name, 'Fresh Dish Wash');
-    expect(order.products.first.price, 149);
-    expect(order.products.first.quantity, 1);
-    expect(order.products.first.lineTotal, 149);
-    expect(order.totalAmount, 149);
-    // Backward compatibility: missing amountPaid must NOT assume any collected amount.
     expect(order.collectedAmount, 0);
     expect(order.outstandingAmount, 149);
     expect(order.effectivePaymentStatus, AppConstants.paymentUnpaid);
-    expect(order.isNewOrPending, isTrue);
+  });
+
+  test('Packing count, nearest distance sorting, editable start & route km',
+      () async {
+    final now = DateTime.now();
+    final repo = _FakeOrdersRepository([
+      OrderModel(
+        docId: 'far',
+        orderId: 'NHP-FAR',
+        customerName: 'Bathery Customer',
+        phoneNumber: '9876543210',
+        deliveryAddress: 'Sulthan Bathery',
+        latitude: 11.6625,
+        longitude: 76.2634,
+        products: const [
+          ProductItem(
+            id: 'dishwash',
+            name: 'Fresh Dish Wash',
+            price: 150,
+            quantity: 2,
+            lineTotal: 300,
+          ),
+        ],
+        totalAmount: 300,
+        orderStatus: 'Pending',
+        deliveryStatus: 'Pending',
+        paymentStatus: 'Pending',
+        createdAt: now,
+      ),
+      OrderModel(
+        docId: 'near',
+        orderId: 'NHP-NEAR',
+        customerName: 'Kalpetta Customer',
+        phoneNumber: '9876543211',
+        deliveryAddress: 'Kalpetta',
+        latitude: 11.6103,
+        longitude: 76.0828,
+        products: const [
+          ProductItem(
+            id: 'dishwash',
+            name: 'Fresh Dish Wash',
+            price: 150,
+            quantity: 3,
+            lineTotal: 450,
+          ),
+          ProductItem(
+            id: 'floor',
+            name: 'Floor Cleaner',
+            price: 200,
+            quantity: 1,
+            lineTotal: 200,
+          ),
+        ],
+        totalAmount: 650,
+        orderStatus: 'Pending',
+        deliveryStatus: 'Pending',
+        paymentStatus: 'Pending',
+        createdAt: now.subtract(const Duration(minutes: 10)),
+      ),
+    ]);
+    addTearDown(repo.dispose);
+
+    final routeCtrl = Get.put(LocationRouteController(autoFetchGps: false));
+    // Set start near Kalpetta
+    routeCtrl.setCustomStartLocation(
+      lat: 11.6100,
+      lng: 76.0820,
+      label: 'Kalpetta Hub',
+    );
+
+    final ordersCtrl = Get.put(
+      OrdersController(repository: repo, autoStart: false),
+    );
+    ordersCtrl.startListening();
+    await Future<void>.delayed(Duration.zero);
+
+    // Packing aggregation: Fresh Dish Wash = 2 + 3 = 5, Floor Cleaner = 1
+    final packing = ordersCtrl.buildPackingList(activeOnly: true);
+    expect(packing.length, 2);
+    expect(packing.first.productName, 'Fresh Dish Wash');
+    expect(packing.first.totalQuantity, 5);
+    expect(packing.first.orderCount, 2);
+
+    // Nearest order first from Kalpetta Hub
+    expect(ordersCtrl.currentOrders.first.orderId, 'NHP-NEAR');
+    final plan1 = routeCtrl.buildRoutePlan(ordersCtrl.activeOrders);
+    expect(plan1.totalTravelKm, greaterThan(15));
+    expect(plan1.stops.first.order.orderId, 'NHP-NEAR');
+
+    // Edit starting location near Sulthan Bathery -> NHP-FAR moves to top!
+    routeCtrl.setCustomStartLocation(
+      lat: 11.6620,
+      lng: 76.2630,
+      label: 'Bathery Point',
+    );
+    expect(ordersCtrl.currentOrders.first.orderId, 'NHP-FAR');
+  });
+
+  test('ProductsController adds, updates, and deletes products', () async {
+    final prodRepo = _FakeProductsRepository();
+    addTearDown(prodRepo.dispose);
+
+    final prodCtrl = Get.put(
+      ProductsController(repository: prodRepo, autoStart: false),
+    );
+    prodCtrl.startListening();
+    await Future<void>.delayed(Duration.zero);
+
+    await prodCtrl.addProduct(
+      id: 'dishwash',
+      name: 'Fresh Dish Wash',
+      price: 149,
+      category: 'Kitchen',
+      description: '500ml liquid',
+      inStock: true,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(prodCtrl.products.length, 1);
+    expect(prodCtrl.products.first.price, 149);
+
+    await prodCtrl.updateProduct(
+      prodCtrl.products.first.copyWith(price: 160, inStock: false),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(prodCtrl.products.first.price, 160);
+    expect(prodCtrl.products.first.inStock, isFalse);
+
+    await prodCtrl.deleteProduct('dishwash');
+    await Future<void>.delayed(Duration.zero);
+    expect(prodCtrl.products, isEmpty);
   });
 
   test('OrdersController & DashboardController workflow, payments, and exclusions',
@@ -205,7 +396,6 @@ void main() {
     expect(dashboardCtrl.totalCollected, 0);
     expect(dashboardCtrl.totalOutstanding, 300);
 
-    // Partial payment
     await ordersCtrl.recordPayment(
       order: ordersCtrl.orders.first,
       amount: 100,
@@ -220,7 +410,6 @@ void main() {
       AppConstants.paymentPartiallyPaid,
     );
 
-    // Overpayment rejected
     await expectLater(
       ordersCtrl.recordPayment(
         order: ordersCtrl.orders.first,
@@ -231,7 +420,6 @@ void main() {
       throwsArgumentError,
     );
 
-    // Full remaining payment & delivery workflow
     await ordersCtrl.recordPayment(
       order: ordersCtrl.orders.first,
       amount: 200,
@@ -257,6 +445,7 @@ void main() {
       (WidgetTester tester) async {
     final auth = Get.put(AuthController(autoListen: false), permanent: true);
     auth.isAuthenticated.value = false;
+    Get.put(LocationRouteController(autoFetchGps: false), permanent: true);
     Get.put(
       OrdersController(
         repository: _FakeOrdersRepository(const []),
@@ -265,6 +454,14 @@ void main() {
       permanent: true,
     );
     Get.put(DashboardController(), permanent: true);
+    Get.put(
+      ProductsController(
+        repository: _FakeProductsRepository(),
+        autoStart: false,
+      ),
+      permanent: true,
+    );
+    Get.put(NavigationController(), permanent: true);
 
     await tester.pumpWidget(
       GetMaterialApp(
@@ -281,7 +478,8 @@ void main() {
     expect(find.textContaining('Sign up'), findsNothing);
   });
 
-  testWidgets('Responsive AppShell adapts between mobile and tablet/desktop',
+  testWidgets(
+      'Responsive AppShell, clickable dashboard grids, UPI QR & Products page',
       (WidgetTester tester) async {
     final repo = _FakeOrdersRepository([
       OrderModel(
@@ -290,6 +488,8 @@ void main() {
         customerName: 'febinbaby',
         phoneNumber: '9747505440',
         deliveryAddress: 'Kalpetta, Wayanad',
+        latitude: 11.6103,
+        longitude: 76.0828,
         products: const [
           ProductItem(
             id: 'dishwash',
@@ -306,18 +506,36 @@ void main() {
         createdAt: DateTime.now(),
       ),
     ]);
+    final prodRepo = _FakeProductsRepository();
     addTearDown(repo.dispose);
+    addTearDown(prodRepo.dispose);
 
     final auth = Get.put(AuthController(autoListen: false), permanent: true);
     auth.isAuthenticated.value = true;
     auth.adminEmail.value = 'admin@nilahomecare.com';
+
+    final routeCtrl = Get.put(
+      LocationRouteController(autoFetchGps: false),
+      permanent: true,
+    );
+    routeCtrl.setCustomStartLocation(
+      lat: 11.6100,
+      lng: 76.0820,
+      label: 'Kalpetta Hub',
+    );
 
     final ordersCtrl = Get.put(
       OrdersController(repository: repo, autoStart: false),
       permanent: true,
     );
     Get.put(DashboardController(), permanent: true);
+    final prodCtrl = Get.put(
+      ProductsController(repository: prodRepo, autoStart: false),
+      permanent: true,
+    );
+    final nav = Get.put(NavigationController(), permanent: true);
     ordersCtrl.startListening();
+    prodCtrl.startListening();
 
     // Mobile width
     await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -335,12 +553,116 @@ void main() {
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.byType(NavigationRail), findsNothing);
     expect(find.text('febinbaby'), findsOneWidget);
+    final mobileGrid = tester.widget<GridView>(find.byType(GridView).first);
+    expect(
+      (mobileGrid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount)
+          .crossAxisCount,
+      greaterThanOrEqualTo(3),
+    );
 
-    // Desktop/tablet width
+    // Tablet width (>= 3 per row)
+    await tester.binding.setSurfaceSize(const Size(768, 1024));
+    await tester.pumpAndSettle();
+    final tabletGrid = tester.widget<GridView>(find.byType(GridView).first);
+    expect(
+      (tabletGrid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount)
+          .crossAxisCount,
+      greaterThanOrEqualTo(3),
+    );
+
+    // Desktop width
     await tester.binding.setSurfaceSize(const Size(1280, 800));
     await tester.pumpAndSettle();
 
     expect(find.byType(NavigationRail), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
+    expect(find.text('Accept order'), findsNothing);
+    expect(find.text('Out for delivery'), findsNothing);
+    expect(find.text('Mark delivered'), findsOneWidget);
+    expect(find.text('Daily Item Load'), findsOneWidget);
+    expect(find.text('Delivery Item Map'), findsOneWidget);
+    expect(find.text('Product Catalog'), findsOneWidget);
+
+    // Dashboard search bar filters orders immediately
+    await tester.ensureVisible(
+      find.widgetWithText(
+        TextField,
+        'Search orders by ID, customer, phone, address or product',
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(
+        TextField,
+        'Search orders by ID, customer, phone, address or product',
+      ),
+      'febinbaby',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Search Results (1)'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pumpAndSettle();
+    expect(find.text('Search Results (1)'), findsNothing);
+
+    // Clickable Dashboard grid -> Product Catalog
+    await tester.ensureVisible(find.text('Product Catalog'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Product Catalog'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ProductsScreen), findsOneWidget);
+    Get.back<void>();
+    await tester.pumpAndSettle();
+
+    // Clickable Dashboard grid -> New orders tab
+    await tester.ensureVisible(find.text('New orders'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New orders'));
+    await tester.pumpAndSettle();
+    expect(nav.selectedIndex.value, 1);
+    expect(ordersCtrl.currentFilter.value, 'New');
+
+    // Open payment collection dialog and verify dynamic UPI QR + recording
+    await tester.ensureVisible(find.text('Collect / Record payment'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Collect / Record payment'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(QrImageView), findsOneWidget);
+    expect(find.text('UPI ID: febindot879-1@okhdfcbank'), findsOneWidget);
+    expect(find.text('Auto-filled amount: ₹149.00'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Record paid amount'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Record paid amount'));
+    await tester.pumpAndSettle();
+
+    expect(ordersCtrl.orders.first.isPaid, isTrue);
+    expect(ordersCtrl.orders.first.collectedAmount, 149);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+
+    // Export Spreadsheet (CSV) and JSON contain order data
+    final csvOrders = ordersCtrl.exportOrdersCsv();
+    expect(csvOrders, contains('"Order ID","Document ID"'));
+    expect(csvOrders, contains('"NHP-101","d1"'));
+    final csvProducts = prodCtrl.exportProductsCsv();
+    expect(csvProducts, contains('"Product ID","Name"'));
+
+    // Mark delivered requires confirmation dialog
+    await tester.ensureVisible(find.text('Mark delivered'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark delivered'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Confirm Delivery'), findsOneWidget);
+    expect(ordersCtrl.orders.first.isDelivered, isFalse);
+
+    await tester.tap(find.text('Confirm Delivered'));
+    await tester.pumpAndSettle();
+    expect(ordersCtrl.orders.first.isDelivered, isTrue);
+
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
   });
 }

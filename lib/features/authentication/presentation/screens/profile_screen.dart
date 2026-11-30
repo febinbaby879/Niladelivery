@@ -1,11 +1,14 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/constants/app_constants.dart';
 import '../../../../core/storage/web_storage.dart';
 import '../../../../core/widgets/responsive_layout.dart';
 import '../../../orders/presentation/controllers/orders_controller.dart';
+import '../../../products/presentation/controllers/products_controller.dart';
 import '../controllers/auth_controller.dart';
 
 class ProfileScreen extends StatelessWidget {
@@ -15,13 +18,14 @@ class ProfileScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final auth = Get.find<AuthController>();
     final orders = Get.find<OrdersController>();
+    final products = Get.find<ProductsController>();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Profile & Account')),
+      appBar: AppBar(title: const Text('Profile & Backups')),
       body: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(vertical: 16),
         child: ResponsivePageContainer(
-          maxWidth: 720,
+          maxWidth: 760,
           child: Obx(
             () => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -82,35 +86,108 @@ class ProfileScreen extends StatelessWidget {
                 const SizedBox(height: 12),
                 Card(
                   child: Padding(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.all(18),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          'Connected Firebase Project',
+                          'Spreadsheet & JSON Backup',
                           style: TextStyle(
-                            fontSize: 15,
+                            fontSize: 16,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Project ID: ninth-territory-398913 (nilahomecare)',
-                          style: TextStyle(fontSize: 13),
-                        ),
                         const SizedBox(height: 4),
                         Text(
-                          'Orders synced: ${orders.orders.length}',
+                          'Project: ninth-territory-398913  •  ${orders.orders.length} orders  •  ${products.products.length} products',
                           style: const TextStyle(
                             fontSize: 13,
                             color: Colors.black54,
                           ),
                         ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Download CSV spreadsheets (for Excel / Google Sheets) or JSON backups.',
+                          style: TextStyle(fontSize: 12, color: Colors.black54),
+                        ),
                         const SizedBox(height: 14),
-                        OutlinedButton.icon(
-                          onPressed: () => _exportOrders(context, orders),
-                          icon: const Icon(Icons.download_outlined),
-                          label: const Text('Export orders JSON backup'),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
+                            FilledButton.tonalIcon(
+                              onPressed: () => _exportFile(
+                                context,
+                                filename: 'nila-orders-${_dateTag()}.csv',
+                                content: orders.exportOrdersCsv(),
+                                mimeType: 'text/csv;charset=utf-8',
+                                label: 'Orders Spreadsheet (CSV)',
+                              ),
+                              icon: const Icon(Icons.table_chart_outlined),
+                              label: const Text('Orders Spreadsheet (.csv)'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () => _exportFile(
+                                context,
+                                filename: 'nila-orders-${_dateTag()}.json',
+                                content: orders.exportOrdersJson(),
+                                mimeType: 'application/json;charset=utf-8',
+                                label: 'Orders JSON',
+                              ),
+                              icon: const Icon(Icons.code_outlined),
+                              label: const Text('Orders JSON (.json)'),
+                            ),
+                            FilledButton.tonalIcon(
+                              onPressed: () => _exportFile(
+                                context,
+                                filename: 'nila-products-${_dateTag()}.csv',
+                                content: products.exportProductsCsv(),
+                                mimeType: 'text/csv;charset=utf-8',
+                                label: 'Products Spreadsheet (CSV)',
+                              ),
+                              icon: const Icon(Icons.grid_on_outlined),
+                              label: const Text('Products Spreadsheet (.csv)'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () => _exportFile(
+                                context,
+                                filename: 'nila-products-${_dateTag()}.json',
+                                content: products.exportProductsJson(),
+                                mimeType: 'application/json;charset=utf-8',
+                                label: 'Products JSON',
+                              ),
+                              icon: const Icon(Icons.data_object_outlined),
+                              label: const Text('Products JSON (.json)'),
+                            ),
+                            FilledButton.icon(
+                              onPressed: () {
+                                final ordersMap = jsonDecode(
+                                  orders.exportOrdersJson(),
+                                ) as Map<String, dynamic>;
+                                final productsMap = jsonDecode(
+                                  products.exportProductsJson(),
+                                ) as Map<String, dynamic>;
+                                final combined =
+                                    const JsonEncoder.withIndent('  ').convert({
+                                  'app': AppConstants.appName,
+                                  'exportedAt':
+                                      DateTime.now().toIso8601String(),
+                                  'orders': ordersMap['orders'],
+                                  'products': productsMap['products'],
+                                });
+                                _exportFile(
+                                  context,
+                                  filename:
+                                      'nila-full-backup-${_dateTag()}.json',
+                                  content: combined,
+                                  mimeType: 'application/json;charset=utf-8',
+                                  label: 'Full Backup JSON',
+                                );
+                              },
+                              icon: const Icon(Icons.download_outlined),
+                              label: const Text('Full Backup (.json)'),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -134,20 +211,22 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
-  Future<void> _exportOrders(
-    BuildContext context,
-    OrdersController orders,
-  ) async {
-    final jsonString = orders.exportOrdersJson();
-    final dateTag = DateFormat('yyyy-MM-dd').format(DateTime.now());
-    final filename = 'nila-orders-$dateTag.json';
-    if (downloadJsonFile(filename, jsonString)) {
-      Get.snackbar('Exported', 'Downloaded $filename');
+  String _dateTag() => DateFormat('yyyy-MM-dd').format(DateTime.now());
+
+  Future<void> _exportFile(
+    BuildContext context, {
+    required String filename,
+    required String content,
+    required String mimeType,
+    required String label,
+  }) async {
+    if (downloadTextFile(filename, content, mimeType: mimeType)) {
+      Get.snackbar('Backup exported', 'Downloaded $filename');
       return;
     }
-    await Clipboard.setData(ClipboardData(text: jsonString));
+    await Clipboard.setData(ClipboardData(text: content));
     if (context.mounted) {
-      Get.snackbar('Copied', 'Orders JSON backup copied to clipboard.');
+      Get.snackbar('Copied', '$label copied to clipboard.');
     }
   }
 

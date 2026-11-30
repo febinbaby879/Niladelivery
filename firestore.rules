@@ -28,6 +28,18 @@ rules_version = '2';
 //   - deliveredAt: timestamp or null (optional; create: omitted or null; set when delivered)
 //   - updatedByUid: string or null (optional; create: omitted or null; update: == request.auth.uid if non-null)
 //
+// Collection: products
+// Document ID: auto-generated or catalog product document ID
+// Fields:
+//   - id: string (required, 1..64 chars)
+//   - name: string (required, 1..160 chars)
+//   - price: number (required, >= 0, <= 10000000)
+//   - category: string (required, 0..100 chars)
+//   - description: string (required, 0..1000 chars)
+//   - inStock: bool (required)
+//   - createdAt: timestamp (required, immutable on update)
+//   - updatedAt: timestamp or null (optional)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -57,20 +69,6 @@ service cloud.firestore {
             request.auth.token.email.lower() == 'replace-with-admin-email'
           )
         );
-    }
-
-    function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
-    }
-
-    function uidUnchanged() {
-      return !('uid' in request.resource.data) ||
-        request.resource.data.uid == request.auth.uid;
-    }
-
-    function uidNotModified() {
-      return !('uid' in request.resource.data) ||
-        request.resource.data.uid == resource.data.uid;
     }
 
     function hasRequiredFields(fields) {
@@ -206,9 +204,52 @@ service cloud.firestore {
         (!('updatedByUid' in data) || data.updatedByUid == null);
     }
 
+    function isValidProductCatalogDoc(data) {
+      return hasOnlyAllowedFields([
+          'id',
+          'name',
+          'price',
+          'category',
+          'description',
+          'inStock',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'id',
+          'name',
+          'price',
+          'category',
+          'description',
+          'inStock',
+          'createdAt'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 64 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.price is number && data.price >= 0 && data.price <= 10000000 &&
+        data.category is string && data.category.size() <= 100 &&
+        data.description is string && data.description.size() <= 1000 &&
+        data.inStock is bool &&
+        data.createdAt is timestamp &&
+        (!('updatedAt' in data) || data.updatedAt == null || data.updatedAt is timestamp);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
+
+    match /products/{productDocId} {
+      // Public catalog read access so the customer website can browse products
+      // without Firebase Auth login. Contains no customer PII.
+      allow read: if true;
+
+      // Only the authorized admin can create, update, or delete catalog products.
+      allow create: if isAdmin() && isValidProductCatalogDoc(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidProductCatalogDoc(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if isAdmin();
+    }
 
     match /orders/{orderDocId} {
       // Only the single authorized admin can read/list orders (contains customer PII).

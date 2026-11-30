@@ -5,8 +5,21 @@ import '../../../../core/widgets/responsive_layout.dart';
 import '../../../orders/presentation/controllers/orders_controller.dart';
 import '../../../orders/presentation/widgets/order_card.dart';
 
-class CompletedOrdersScreen extends StatelessWidget {
+class CompletedOrdersScreen extends StatefulWidget {
   const CompletedOrdersScreen({super.key});
+
+  @override
+  State<CompletedOrdersScreen> createState() => _CompletedOrdersScreenState();
+}
+
+class _CompletedOrdersScreenState extends State<CompletedOrdersScreen> {
+  final _searchController = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,6 +54,7 @@ class CompletedOrdersScreen extends StatelessWidget {
         }
 
         final filter = c.completedPaymentFilter.value;
+        final query = c.deliveredSearchQuery.value;
         final list = c.deliveredOrders;
 
         return ResponsivePageContainer(
@@ -48,6 +62,15 @@ class CompletedOrdersScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const SizedBox(height: 12),
+              SearchInputField(
+                controller: _searchController,
+                hintText:
+                    'Search delivered orders by ID, customer, phone or product',
+                hasQuery: query.isNotEmpty,
+                onChanged: (v) => c.deliveredSearchQuery.value = v,
+                onClear: () => c.deliveredSearchQuery.value = '',
+              ),
+              const SizedBox(height: 10),
               Wrap(
                 spacing: 8,
                 runSpacing: 6,
@@ -72,9 +95,11 @@ class CompletedOrdersScreen extends StatelessWidget {
                     ? StateMessageView(
                         icon: Icons.task_alt,
                         title: 'No delivered orders',
-                        subtitle: filter == 'All'
-                            ? 'Orders marked as Delivered will appear here.'
-                            : 'No delivered orders match the "$filter" filter.',
+                        subtitle: query.isNotEmpty
+                            ? 'Try clearing your search or switching filters.'
+                            : (filter == 'All'
+                                ? 'Orders marked as Delivered will appear here.'
+                                : 'No delivered orders match the "$filter" filter.'),
                       )
                     : RefreshIndicator(
                         onRefresh: c.refreshOrders,

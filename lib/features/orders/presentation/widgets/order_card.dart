@@ -3,12 +3,12 @@ import 'package:get/get.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../../../app/theme/app_theme.dart';
-import '../../../../core/constants/app_constants.dart';
 import '../../../../core/utils/app_logger.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/responsive_layout.dart';
 import '../../domain/entities/order_entity.dart';
 import '../controllers/orders_controller.dart';
+import 'delivery_confirm_dialog.dart';
 import 'payment_dialog.dart';
 
 class OrderCard extends StatelessWidget {
@@ -16,10 +16,14 @@ class OrderCard extends StatelessWidget {
     super.key,
     required this.order,
     this.showDeliveryActions = true,
+    this.distanceKm,
+    this.stopNumber,
   });
 
   final OrderEntity order;
   final bool showDeliveryActions;
+  final double? distanceKm;
+  final int? stopNumber;
 
   @override
   Widget build(BuildContext context) {
@@ -47,13 +51,34 @@ class OrderCard extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Expanded(
-                    child: Text(
-                      '#${order.orderId}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                      ),
-                      overflow: TextOverflow.ellipsis,
+                    child: Row(
+                      children: [
+                        if (stopNumber != null) ...[
+                          CircleAvatar(
+                            radius: 11,
+                            backgroundColor: AppTheme.darkGreen,
+                            child: Text(
+                              '$stopNumber',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        Flexible(
+                          child: Text(
+                            '#${order.orderId}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -61,9 +86,35 @@ class OrderCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 6),
-              Text(
-                AppFormatters.dateTime(order.createdAt),
-                style: const TextStyle(fontSize: 12, color: Colors.black54),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    AppFormatters.dateTime(order.createdAt),
+                    style: const TextStyle(fontSize: 12, color: Colors.black54),
+                  ),
+                  if (distanceKm != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.paleGreen,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '${distanceKm!.toStringAsFixed(1)} km away',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.darkGreen,
+                        ),
+                      ),
+                    ),
+                ],
               ),
               const SizedBox(height: 10),
               Text(
@@ -129,27 +180,12 @@ class OrderCard extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  if (showDeliveryActions && order.isNewOrPending)
-                    FilledButton.tonal(
-                      onPressed: () => _updateStatus(
-                        controller,
-                        AppConstants.statusAccepted,
-                      ),
-                      child: const Text('Accept order'),
-                    ),
-                  if (showDeliveryActions && order.isAccepted)
-                    FilledButton.tonal(
-                      onPressed: () => _updateStatus(
-                        controller,
-                        AppConstants.statusOutForDelivery,
-                      ),
-                      child: const Text('Out for delivery'),
-                    ),
-                  if (showDeliveryActions && order.isOutForDelivery)
+                  if (showDeliveryActions && order.isActive)
                     FilledButton(
-                      onPressed: () => _updateStatus(
+                      onPressed: () => confirmAndMarkDelivered(
+                        context,
                         controller,
-                        AppConstants.statusDelivered,
+                        order,
                       ),
                       child: const Text('Mark delivered'),
                     ),
@@ -157,7 +193,7 @@ class OrderCard extends StatelessWidget {
                     OutlinedButton(
                       onPressed: () =>
                           showRecordPaymentDialog(context, controller, order),
-                      child: const Text('Add payment'),
+                      child: const Text('Collect / Record payment'),
                     ),
                   IconButton(
                     tooltip: 'Call customer',
@@ -221,19 +257,6 @@ class OrderCard extends StatelessWidget {
           ],
         ),
       );
-
-  Future<void> _updateStatus(OrdersController controller, String status) async {
-    try {
-      await controller.updateStatus(order, status);
-      Get.snackbar('Order updated', '#${order.orderId} → $status');
-    } catch (e, st) {
-      AppLogger.error('OrderCard.updateStatus', e, st);
-      Get.snackbar(
-        'Update failed',
-        e.toString().replaceFirst('Exception: ', ''),
-      );
-    }
-  }
 
   Future<void> _launchExternal(Uri uri) async {
     try {

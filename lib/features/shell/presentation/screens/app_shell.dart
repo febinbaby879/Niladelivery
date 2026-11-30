@@ -9,16 +9,10 @@ import '../../../completed_orders/presentation/screens/completed_orders_screen.d
 import '../../../dashboard/presentation/screens/dashboard_screen.dart';
 import '../../../orders/presentation/screens/orders_screen.dart';
 import '../../../payments/presentation/screens/payments_screen.dart';
+import '../controllers/navigation_controller.dart';
 
-class AppShell extends StatefulWidget {
+class AppShell extends StatelessWidget {
   const AppShell({super.key});
-
-  @override
-  State<AppShell> createState() => _AppShellState();
-}
-
-class _AppShellState extends State<AppShell> {
-  int index = 0;
 
   static const List<Widget> _pages = [
     DashboardScreen(),
@@ -64,6 +58,7 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     final auth = Get.find<AuthController>();
+    final nav = Get.find<NavigationController>();
 
     return Obx(() {
       if (auth.isInitializing.value) {
@@ -76,6 +71,8 @@ class _AppShellState extends State<AppShell> {
         return const LoginScreen();
       }
 
+      final currentIndex = nav.selectedIndex.value;
+
       return LayoutBuilder(
         builder: (context, constraints) {
           final width = constraints.maxWidth;
@@ -85,11 +82,11 @@ class _AppShellState extends State<AppShell> {
           if (isCompact) {
             return Scaffold(
               body: SafeArea(
-                child: IndexedStack(index: index, children: _pages),
+                child: IndexedStack(index: currentIndex, children: _pages),
               ),
               bottomNavigationBar: NavigationBar(
-                selectedIndex: index,
-                onDestinationSelected: (v) => setState(() => index = v),
+                selectedIndex: currentIndex,
+                onDestinationSelected: nav.setTab,
                 destinations: _navItems
                     .map(
                       (item) => NavigationDestination(
@@ -108,12 +105,12 @@ class _AppShellState extends State<AppShell> {
               child: Row(
                 children: [
                   NavigationRail(
-                    selectedIndex: index,
+                    selectedIndex: currentIndex,
                     extended: isExtended,
                     labelType: isExtended
                         ? NavigationRailLabelType.none
                         : NavigationRailLabelType.all,
-                    onDestinationSelected: (v) => setState(() => index = v),
+                    onDestinationSelected: nav.setTab,
                     leading: Padding(
                       padding: EdgeInsets.symmetric(
                         vertical: 16,
@@ -177,7 +174,7 @@ class _AppShellState extends State<AppShell> {
                   ),
                   const VerticalDivider(width: 1, thickness: 1),
                   Expanded(
-                    child: IndexedStack(index: index, children: _pages),
+                    child: IndexedStack(index: currentIndex, children: _pages),
                   ),
                 ],
               ),

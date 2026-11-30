@@ -249,3 +249,48 @@ class StateMessageView extends StatelessWidget {
     );
   }
 }
+
+/// Reusable search field with clear button and optional submit handler.
+class SearchInputField extends StatelessWidget {
+  const SearchInputField({
+    super.key,
+    required this.controller,
+    required this.hintText,
+    required this.hasQuery,
+    required this.onChanged,
+    required this.onClear,
+    this.onSubmitted,
+  });
+
+  final TextEditingController controller;
+  final String hintText;
+  final bool hasQuery;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
+  final ValueChanged<String>? onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: controller,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(
+        hintText: hintText,
+        prefixIcon: const Icon(Icons.search),
+        suffixIcon: hasQuery
+            ? IconButton(
+                tooltip: 'Clear search',
+                onPressed: () {
+                  controller.clear();
+                  onClear();
+                },
+                icon: const Icon(Icons.clear),
+              )
+            : null,
+        isDense: true,
+      ),
+    );
+  }
+}

@@ -17,7 +17,14 @@ class PaymentsScreen extends StatefulWidget {
 }
 
 class _PaymentsScreenState extends State<PaymentsScreen> {
-  String _filter = 'Outstanding';
+  final _searchController = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -53,12 +60,13 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
           );
         }
 
+        final filter = ordersController.paymentTabFilter.value;
         final nonCancelled =
             ordersController.orders.where((o) => !o.isCancelled).toList();
         final filtered = nonCancelled.where((o) {
-          if (_filter == 'Outstanding') return o.outstandingAmount > 0;
-          if (_filter == 'Paid') return o.isPaid;
-          return true;
+          if (filter == 'Outstanding' && o.outstandingAmount <= 0) return false;
+          if (filter == 'Paid' && !o.isPaid) return false;
+          return ordersController.matchesOrderQuery(o, _query);
         }).toList();
 
         return RefreshIndicator(
@@ -72,47 +80,74 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                 children: [
                   LayoutBuilder(
                     builder: (context, constraints) {
-                      final cols = constraints.maxWidth >= 900
-                          ? 3
-                          : constraints.maxWidth >= 540
-                              ? 2
-                              : 1;
+                      final width = constraints.maxWidth;
+                      final spacing = width < 600 ? 8.0 : 12.0;
+                      final aspectRatio = width < 520
+                          ? 0.90
+                          : width < 840
+                              ? 1.25
+                              : 1.85;
+                      final compact = width < 600;
                       final cards = [
                         _SummaryTile(
-                          'Delivered order value',
-                          AppFormatters.currency(dashboard.totalDeliveredSales),
+                          'Delivered sales',
+                          AppFormatters.currency(
+                            dashboard.totalDeliveredSales,
+                            compact: compact,
+                          ),
                           Icons.storefront_outlined,
-                          subtitle: 'Excludes cancelled orders',
+                          subtitle: 'Excludes cancelled',
+                          compact: compact,
                         ),
                         _SummaryTile(
                           'Total collected',
-                          AppFormatters.currency(dashboard.totalCollected),
+                          AppFormatters.currency(
+                            dashboard.totalCollected,
+                            compact: compact,
+                          ),
                           Icons.payments_outlined,
-                          subtitle: 'Actual payments recorded',
+                          subtitle: 'Actual recorded',
+                          compact: compact,
                         ),
                         _SummaryTile(
-                          'Outstanding balance',
-                          AppFormatters.currency(dashboard.totalOutstanding),
+                          'Outstanding',
+                          AppFormatters.currency(
+                            dashboard.totalOutstanding,
+                            compact: compact,
+                          ),
                           Icons.account_balance_wallet_outlined,
-                          subtitle: 'Remaining to collect',
+                          subtitle: 'To collect',
+                          compact: compact,
                         ),
                         _SummaryTile(
                           'Daily earnings',
-                          AppFormatters.currency(dashboard.dailyEarnings),
+                          AppFormatters.currency(
+                            dashboard.dailyEarnings,
+                            compact: compact,
+                          ),
                           Icons.today_outlined,
-                          subtitle: 'Collected today',
+                          subtitle: 'Today',
+                          compact: compact,
                         ),
                         _SummaryTile(
                           'Weekly earnings',
-                          AppFormatters.currency(dashboard.weeklyEarnings),
+                          AppFormatters.currency(
+                            dashboard.weeklyEarnings,
+                            compact: compact,
+                          ),
                           Icons.date_range_outlined,
                           subtitle: 'Last 7 days',
+                          compact: compact,
                         ),
                         _SummaryTile(
                           'Monthly earnings',
-                          AppFormatters.currency(dashboard.monthlyEarnings),
+                          AppFormatters.currency(
+                            dashboard.monthlyEarnings,
+                            compact: compact,
+                          ),
                           Icons.calendar_month_outlined,
-                          subtitle: 'Current month',
+                          subtitle: 'This month',
+                          compact: compact,
                         ),
                       ];
 
@@ -121,16 +156,25 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: cols,
-                          crossAxisSpacing: 12,
-                          mainAxisSpacing: 12,
-                          childAspectRatio: cols == 1 ? 2.7 : 2.0,
+                          crossAxisCount: 3,
+                          crossAxisSpacing: spacing,
+                          mainAxisSpacing: spacing,
+                          childAspectRatio: aspectRatio,
                         ),
                         itemBuilder: (_, i) => cards[i],
                       );
                     },
                   ),
                   const SizedBox(height: 20),
+                  SearchInputField(
+                    controller: _searchController,
+                    hintText:
+                        'Search payment orders by ID, customer, phone or product',
+                    hasQuery: _query.isNotEmpty,
+                    onChanged: (v) => setState(() => _query = v),
+                    onClear: () => setState(() => _query = ''),
+                  ),
+                  const SizedBox(height: 12),
                   Wrap(
                     spacing: 8,
                     runSpacing: 6,
@@ -151,8 +195,9 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                       ])
                         ChoiceChip(
                           label: Text(option),
-                          selected: _filter == option,
-                          onSelected: (_) => setState(() => _filter = option),
+                          selected: filter == option,
+                          onSelected: (_) =>
+                              ordersController.paymentTabFilter.value = option,
                         ),
                     ],
                   ),
@@ -162,8 +207,8 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                       padding: const EdgeInsets.symmetric(vertical: 32),
                       child: StateMessageView(
                         icon: Icons.payments_outlined,
-                        title: 'No $_filter orders',
-                        subtitle: _filter == 'Outstanding'
+                        title: 'No $filter orders',
+                        subtitle: filter == 'Outstanding'
                             ? 'All active and delivered orders are fully settled.'
                             : 'No orders match this payment filter.',
                       ),
@@ -187,52 +232,61 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
 }
 
 class _SummaryTile extends StatelessWidget {
-  const _SummaryTile(this.title, this.value, this.icon, {this.subtitle});
+  const _SummaryTile(
+    this.title,
+    this.value,
+    this.icon, {
+    this.subtitle,
+    this.compact = false,
+  });
 
   final String title;
   final String value;
   final IconData icon;
   final String? subtitle;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: EdgeInsets.all(compact ? 10 : 14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Row(
-              children: [
-                Icon(icon, color: AppTheme.green, size: 20),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: const TextStyle(fontSize: 12, color: Colors.black54),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
+            Icon(icon, color: AppTheme.green, size: compact ? 18 : 20),
             FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
               child: Text(
                 value,
-                style: const TextStyle(
-                  fontSize: 20,
+                style: TextStyle(
+                  fontSize: compact ? 16 : 20,
                   fontWeight: FontWeight.bold,
                 ),
               ),
             ),
-            if (subtitle != null)
-              Text(
-                subtitle!,
-                style: const TextStyle(fontSize: 11, color: Colors.black45),
-                overflow: TextOverflow.ellipsis,
-              ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: compact ? 11 : 12,
+                    color: Colors.black54,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (subtitle != null && !compact)
+                  Text(
+                    subtitle!,
+                    style: const TextStyle(fontSize: 11, color: Colors.black45),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+              ],
+            ),
           ],
         ),
       ),
@@ -307,8 +361,8 @@ class _PaymentOrderCard extends StatelessWidget {
                 FilledButton.tonalIcon(
                   onPressed: () =>
                       showRecordPaymentDialog(context, controller, order),
-                  icon: const Icon(Icons.add_card_outlined),
-                  label: const Text('Record payment'),
+                  icon: const Icon(Icons.qr_code_2_outlined),
+                  label: const Text('Collect / Record payment'),
                 ),
               ],
             ],

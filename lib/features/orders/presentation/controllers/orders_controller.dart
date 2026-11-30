@@ -3,11 +3,47 @@ import 'dart:convert';
 import 'package:get/get.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/utils/app_logger.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../../authentication/presentation/controllers/auth_controller.dart';
+import '../../../delivery/presentation/controllers/location_route_controller.dart';
 import '../../data/models/order_model.dart';
 import '../../data/repositories/firestore_orders_repository.dart';
 import '../../domain/entities/order_entity.dart';
 import '../../domain/repositories/orders_repository.dart';
+
+class PackingOrderBreakdown {
+  const PackingOrderBreakdown({
+    required this.orderId,
+    required this.docId,
+    required this.customerName,
+    required this.quantity,
+  });
+
+  final String orderId;
+  final String docId;
+  final String customerName;
+  final int quantity;
+}
+
+class PackingItemSummary {
+  const PackingItemSummary({
+    required this.productKey,
+    required this.productId,
+    required this.productName,
+    required this.totalQuantity,
+    required this.totalValue,
+    required this.orderBreakdowns,
+  });
+
+  final String productKey;
+  final String productId;
+  final String productName;
+  final int totalQuantity;
+  final double totalValue;
+  final List<PackingOrderBreakdown> orderBreakdowns;
+
+  int get orderCount => orderBreakdowns.length;
+}
 
 class OrdersController extends GetxController {
   OrdersController({
@@ -27,8 +63,11 @@ class OrdersController extends GetxController {
   final errorMessage = RxnString();
 
   final searchQuery = ''.obs;
+  final deliveredSearchQuery = ''.obs;
   final currentFilter = 'All'.obs;
   final completedPaymentFilter = 'All'.obs;
+  final paymentTabFilter = 'Outstanding'.obs;
+  final sortByNearest = true.obs;
 
   StreamSubscription<List<OrderEntity>>? _ordersSub;
   Worker? _authWorker;
@@ -111,30 +150,56 @@ class OrdersController extends GetxController {
     }
   }
 
+  List<OrderEntity> get activeOrders =>
+      orders.where((o) => o.isActive).toList();
+
+  bool matchesOrderQuery(OrderEntity o, String rawQuery) {
+    final query = rawQuery.trim().toLowerCase();
+    if (query.isEmpty) return true;
+    return o.orderId.toLowerCase().contains(query) ||
+        o.docId.toLowerCase().contains(query) ||
+        o.customerName.toLowerCase().contains(query) ||
+        o.phoneNumber.toLowerCase().contains(query) ||
+        o.deliveryAddress.toLowerCase().contains(query) ||
+        o.effectiveStatus.toLowerCase().contains(query) ||
+        o.products.any((p) => p.name.toLowerCase().contains(query));
+  }
+
   List<OrderEntity> get currentOrders {
-    final query = searchQuery.value.trim().toLowerCase();
+    final query = searchQuery.value;
     final filter = currentFilter.value;
     final list = orders.where((o) {
       if (filter == 'All') {
         if (!o.isActive) return false;
       } else if (filter == 'New') {
         if (!o.isNewOrPending) return false;
-      } else if (filter == 'Accepted') {
-        if (!o.isAccepted) return false;
-      } else if (filter == 'Out for Delivery') {
-        if (!o.isOutForDelivery) return false;
       } else if (filter == 'Cancelled') {
         if (!o.isCancelled) return false;
       }
 
-      if (query.isEmpty) return true;
-      return o.orderId.toLowerCase().contains(query) ||
-          o.docId.toLowerCase().contains(query) ||
-          o.customerName.toLowerCase().contains(query) ||
-          o.phoneNumber.toLowerCase().contains(query) ||
-          o.deliveryAddress.toLowerCase().contains(query) ||
-          o.products.any((p) => p.name.toLowerCase().contains(query));
+      return matchesOrderQuery(o, query);
     }).toList();
+
+    final routeCtrl = Get.isRegistered<LocationRouteController>()
+        ? Get.find<LocationRouteController>()
+        : null;
+
+    if (sortByNearest.value && routeCtrl != null && routeCtrl.hasOrigin) {
+      final plan = routeCtrl.buildRoutePlan(list);
+      final rankByDocId = <String, int>{};
+      for (final stop in plan.stops) {
+        rankByDocId[stop.order.docId] = stop.stopNumber;
+      }
+      list.sort((a, b) {
+        final rankA = rankByDocId[a.docId];
+        final rankB = rankByDocId[b.docId];
+        if (rankA != null && rankB != null) return rankA.compareTo(rankB);
+        if (rankA != null) return -1;
+        if (rankB != null) return 1;
+        return b.createdAt.compareTo(a.createdAt);
+      });
+      return list;
+    }
 
     list.sort((a, b) {
       final aNew = a.isNewOrPending ? 0 : 1;
@@ -147,12 +212,15 @@ class OrdersController extends GetxController {
 
   List<OrderEntity> get deliveredOrders {
     final filter = completedPaymentFilter.value;
+    final query = deliveredSearchQuery.value;
     final list = orders.where((o) {
       if (!o.isDelivered) return false;
-      if (filter == AppConstants.paymentPaid) return o.isPaid;
-      if (filter == AppConstants.paymentPartiallyPaid) return o.isPartiallyPaid;
-      if (filter == AppConstants.paymentUnpaid) return o.isUnpaid;
-      return true;
+      if (filter == AppConstants.paymentPaid && !o.isPaid) return false;
+      if (filter == AppConstants.paymentPartiallyPaid && !o.isPartiallyPaid) {
+        return false;
+      }
+      if (filter == AppConstants.paymentUnpaid && !o.isUnpaid) return false;
+      return matchesOrderQuery(o, query);
     }).toList();
 
     list.sort(
@@ -160,6 +228,67 @@ class OrdersController extends GetxController {
           .compareTo(a.deliveredAt ?? a.createdAt),
     );
     return list;
+  }
+
+  List<PackingItemSummary> buildPackingList({
+    DateTime? dateFilter,
+    bool activeOnly = true,
+  }) {
+    final filtered = orders.where((o) {
+      if (activeOnly && !o.isActive) return false;
+      if (!activeOnly && o.isCancelled) return false;
+      if (dateFilter != null) {
+        final local = o.createdAt.toLocal();
+        if (local.year != dateFilter.year ||
+            local.month != dateFilter.month ||
+            local.day != dateFilter.day) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    final grouped = <String, _PackingAccumulator>{};
+    for (final order in filtered) {
+      for (final item in order.products) {
+        final key = item.id.trim().isNotEmpty
+            ? item.id.trim().toLowerCase()
+            : item.name.trim().toLowerCase();
+        final acc = grouped.putIfAbsent(
+          key,
+          () => _PackingAccumulator(
+            productKey: key,
+            productId: item.id,
+            productName: item.name,
+          ),
+        );
+        acc.totalQuantity += item.quantity;
+        acc.totalValue += item.lineTotal;
+        acc.breakdowns.add(
+          PackingOrderBreakdown(
+            orderId: order.orderId,
+            docId: order.docId,
+            customerName: order.customerName,
+            quantity: item.quantity,
+          ),
+        );
+      }
+    }
+
+    final result = grouped.values
+        .map(
+          (acc) => PackingItemSummary(
+            productKey: acc.productKey,
+            productId: acc.productId,
+            productName: acc.productName,
+            totalQuantity: acc.totalQuantity,
+            totalValue: acc.totalValue,
+            orderBreakdowns: acc.breakdowns,
+          ),
+        )
+        .toList()
+      ..sort((a, b) => b.totalQuantity.compareTo(a.totalQuantity));
+    return result;
   }
 
   OrderEntity? findByDocId(String docId) {
@@ -255,10 +384,92 @@ class OrdersController extends GetxController {
     return const JsonEncoder.withIndent('  ').convert(payload);
   }
 
+  /// Generates an Excel/Google Sheets compatible UTF-8 BOM CSV spreadsheet.
+  String exportOrdersCsv() {
+    final buffer = StringBuffer('\uFEFF');
+    buffer.writeln(
+      AppFormatters.buildCsvRow(const [
+        'Order ID',
+        'Document ID',
+        'Created At',
+        'Customer Name',
+        'Phone',
+        'Delivery Address',
+        'Order Status',
+        'Delivery Status',
+        'Payment Status',
+        'Total Amount',
+        'Amount Paid',
+        'Outstanding Amount',
+        'Delivered At',
+        'Products',
+        'Payment History',
+        'Latitude',
+        'Longitude',
+        'Map URL',
+      ]),
+    );
+
+    for (final o in orders) {
+      final productsSummary = o.products
+          .map(
+            (p) =>
+                '${p.name} x${p.quantity} (${p.price.toStringAsFixed(2)})',
+          )
+          .join(' | ');
+      final paymentSummary = o.paymentHistory
+          .map(
+            (p) =>
+                '${p.method} ${p.amount.toStringAsFixed(2)} (${AppFormatters.dateTime(p.paidAt)})',
+          )
+          .join(' | ');
+
+      buffer.writeln(
+        AppFormatters.buildCsvRow([
+          o.orderId,
+          o.docId,
+          o.createdAt.toIso8601String(),
+          o.customerName,
+          o.phoneNumber,
+          o.deliveryAddress,
+          o.orderStatus,
+          o.deliveryStatus,
+          o.effectivePaymentStatus,
+          o.totalAmount.toStringAsFixed(2),
+          o.collectedAmount.toStringAsFixed(2),
+          o.outstandingAmount.toStringAsFixed(2),
+          o.deliveredAt?.toIso8601String() ?? '',
+          productsSummary,
+          paymentSummary,
+          o.latitude?.toString() ?? '',
+          o.longitude?.toString() ?? '',
+          o.mapUrl ?? '',
+        ]),
+      );
+    }
+
+    return buffer.toString();
+  }
+
   @override
   void onClose() {
     _authWorker?.dispose();
     _ordersSub?.cancel();
     super.onClose();
   }
+}
+
+class _PackingAccumulator {
+  _PackingAccumulator({
+    required this.productKey,
+    required this.productId,
+    required this.productName,
+  });
+
+  final String productKey;
+  final String productId;
+  final String productName;
+  int totalQuantity = 0;
+  double totalValue = 0;
+  final List<PackingOrderBreakdown> breakdowns = [];
 }

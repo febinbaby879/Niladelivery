@@ -6,8 +6,10 @@ import '../../../../core/constants/app_constants.dart';
 import '../../../../core/utils/app_logger.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/responsive_layout.dart';
+import '../../../delivery/presentation/controllers/location_route_controller.dart';
 import '../../domain/entities/order_entity.dart';
 import '../controllers/orders_controller.dart';
+import '../widgets/delivery_confirm_dialog.dart';
 import '../widgets/payment_dialog.dart';
 
 class OrderDetailScreen extends StatelessWidget {
@@ -155,9 +157,18 @@ class _CustomerCard extends StatelessWidget {
             Text(order.deliveryAddress, style: const TextStyle(fontSize: 14)),
             if (order.latitude != null && order.longitude != null) ...[
               const SizedBox(height: 6),
-              Text(
-                'GPS: ${order.latitude!.toStringAsFixed(5)}, ${order.longitude!.toStringAsFixed(5)}',
-                style: const TextStyle(fontSize: 12, color: Colors.black54),
+              Builder(
+                builder: (_) {
+                  final routeCtrl = Get.isRegistered<LocationRouteController>()
+                      ? Get.find<LocationRouteController>()
+                      : null;
+                  final km = routeCtrl?.distanceFromOriginKm(order);
+                  return Text(
+                    'GPS: ${order.latitude!.toStringAsFixed(5)}, ${order.longitude!.toStringAsFixed(5)}'
+                    '${km != null ? '  •  ${km.toStringAsFixed(1)} km from start' : ''}',
+                    style: const TextStyle(fontSize: 12, color: Colors.black54),
+                  );
+                },
               ),
             ],
             const SizedBox(height: 16),
@@ -308,8 +319,6 @@ class _DeliveryWorkflowCard extends StatelessWidget {
   Widget build(BuildContext context) {
     const steps = [
       AppConstants.statusPending,
-      AppConstants.statusAccepted,
-      AppConstants.statusOutForDelivery,
       AppConstants.statusDelivered,
     ];
 
@@ -320,7 +329,7 @@ class _DeliveryWorkflowCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Delivery Workflow',
+              'Delivery Status',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 10),
@@ -367,22 +376,13 @@ class _DeliveryWorkflowCard extends StatelessWidget {
               spacing: 10,
               runSpacing: 8,
               children: [
-                if (order.isNewOrPending)
+                if (order.isActive)
                   FilledButton(
-                    onPressed: () =>
-                        _setStatus(AppConstants.statusAccepted),
-                    child: const Text('Accept Order'),
-                  ),
-                if (order.isAccepted)
-                  FilledButton(
-                    onPressed: () =>
-                        _setStatus(AppConstants.statusOutForDelivery),
-                    child: const Text('Start Out for Delivery'),
-                  ),
-                if (order.isOutForDelivery)
-                  FilledButton(
-                    onPressed: () =>
-                        _setStatus(AppConstants.statusDelivered),
+                    onPressed: () => confirmAndMarkDelivered(
+                      context,
+                      controller,
+                      order,
+                    ),
                     child: const Text('Mark Delivered'),
                   ),
                 if (order.isActive)
@@ -402,7 +402,7 @@ class _DeliveryWorkflowCard extends StatelessWidget {
   }
 
   bool _matchesStep(OrderEntity order, String step) {
-    if (step == AppConstants.statusPending && order.isNewOrPending) return true;
+    if (step == AppConstants.statusPending && order.isActive) return true;
     return order.effectiveStatus.toLowerCase() == step.toLowerCase();
   }
 

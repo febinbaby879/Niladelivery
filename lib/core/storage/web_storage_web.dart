@@ -12,10 +12,14 @@ void clearLocalStorage(String key) {
   web.window.localStorage.removeItem(key);
 }
 
-bool downloadJsonFile(String filename, String content) {
+bool downloadTextFile(
+  String filename,
+  String content, {
+  String mimeType = 'text/plain;charset=utf-8',
+}) {
   final blob = web.Blob(
     <JSAny>[content.toJS].toJS,
-    web.BlobPropertyBag(type: 'application/json;charset=utf-8'),
+    web.BlobPropertyBag(type: mimeType),
   );
   final url = web.URL.createObjectURL(blob);
   final anchor = web.document.createElement('a') as web.HTMLAnchorElement
@@ -28,6 +32,12 @@ bool downloadJsonFile(String filename, String content) {
   web.URL.revokeObjectURL(url);
   return true;
 }
+
+bool downloadJsonFile(String filename, String content) => downloadTextFile(
+      filename,
+      content,
+      mimeType: 'application/json;charset=utf-8',
+    );
 
 Future<String?> pickJsonFile() {
   final completer = Completer<String?>();

@@ -1,4 +1,5 @@
 import 'package:intl/intl.dart';
+import '../constants/app_constants.dart';
 
 class AppFormatters {
   static final NumberFormat _currency = NumberFormat.currency(
@@ -72,4 +73,34 @@ class AppFormatters {
     }
     return null;
   }
+
+  static String buildUpiPaymentLink({
+    required double amount,
+    required String orderId,
+  }) {
+    final formattedAmount = amount.toStringAsFixed(2);
+    final params = <String, String>{
+      'pa': AppConstants.upiId,
+      'pn': AppConstants.upiPayeeName,
+      if (amount > 0) 'am': formattedAmount,
+      'cu': 'INR',
+      'tn': 'Nila Home Care #$orderId',
+    };
+    final query = params.entries
+        .map(
+          (e) =>
+              '${Uri.encodeQueryComponent(e.key)}=${Uri.encodeQueryComponent(e.value)}',
+        )
+        .join('&');
+    return 'upi://pay?$query';
+  }
+
+  static String csvCell(Object? value) {
+    final raw = (value ?? '').toString();
+    final escaped = raw.replaceAll('"', '""');
+    return '"$escaped"';
+  }
+
+  static String buildCsvRow(List<Object?> cells) =>
+      cells.map(csvCell).join(',');
 }

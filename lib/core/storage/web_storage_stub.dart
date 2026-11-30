@@ -10,6 +10,17 @@ void clearLocalStorage(String key) {
   _memoryStorage.remove(key);
 }
 
-bool downloadJsonFile(String filename, String content) => false;
+bool downloadTextFile(
+  String filename,
+  String content, {
+  String mimeType = 'text/plain;charset=utf-8',
+}) =>
+    false;
+
+bool downloadJsonFile(String filename, String content) => downloadTextFile(
+      filename,
+      content,
+      mimeType: 'application/json;charset=utf-8',
+    );
 
 Future<String?> pickJsonFile() async => null;

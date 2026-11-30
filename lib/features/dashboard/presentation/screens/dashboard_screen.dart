@@ -1,19 +1,40 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import '../../../../app/routes/app_routes.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/responsive_layout.dart';
+import '../../../delivery/presentation/controllers/location_route_controller.dart';
 import '../../../orders/presentation/controllers/orders_controller.dart';
 import '../../../orders/presentation/widgets/order_card.dart';
+import '../../../products/presentation/controllers/products_controller.dart';
+import '../../../shell/presentation/controllers/navigation_controller.dart';
 import '../controllers/dashboard_controller.dart';
 
-class DashboardScreen extends StatelessWidget {
+class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
+
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  final _searchController = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = Get.find<DashboardController>();
     final ordersController = Get.find<OrdersController>();
+    final routeController = Get.find<LocationRouteController>();
+    final productsController = Get.find<ProductsController>();
+    final nav = Get.find<NavigationController>();
 
     return Scaffold(
       appBar: AppBar(
@@ -44,6 +65,19 @@ class DashboardScreen extends StatelessWidget {
           );
         }
 
+        final activeOrders = ordersController.activeOrders;
+        final routePlan = routeController.buildRoutePlan(activeOrders);
+        final todayPacking = ordersController.buildPackingList(
+          dateFilter: DateTime.now(),
+          activeOnly: true,
+        );
+        final allActivePacking =
+            ordersController.buildPackingList(activeOnly: true);
+        final todayPieces =
+            todayPacking.fold<int>(0, (acc, p) => acc + p.totalQuantity);
+        final allActivePieces =
+            allActivePacking.fold<int>(0, (acc, p) => acc + p.totalQuantity);
+
         final recentNewOrders = ordersController.orders
             .where((o) => o.isNewOrPending)
             .take(4)
@@ -64,7 +98,7 @@ class DashboardScreen extends StatelessWidget {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
-                        'Delivery & Payment Overview',
+                        'Delivery, Route & Payment Overview',
                         style: TextStyle(fontSize: 16, color: Colors.black54),
                       ),
                       Chip(
@@ -83,6 +117,79 @@ class DashboardScreen extends StatelessWidget {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 12),
+                  SearchInputField(
+                    controller: _searchController,
+                    hintText:
+                        'Search orders by ID, customer, phone, address or product',
+                    hasQuery: _query.isNotEmpty,
+                    onChanged: (v) => setState(() => _query = v),
+                    onClear: () => setState(() => _query = ''),
+                    onSubmitted: (v) {
+                      ordersController.searchQuery.value = v;
+                      nav.goToOrders(filter: 'Everything');
+                    },
+                  ),
+                  if (_query.trim().isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Builder(
+                      builder: (_) {
+                        final matches = ordersController.orders
+                            .where(
+                              (o) => ordersController.matchesOrderQuery(
+                                o,
+                                _query,
+                              ),
+                            )
+                            .toList();
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Search Results (${matches.length})',
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: () {
+                                    ordersController.searchQuery.value = _query;
+                                    nav.goToOrders(filter: 'Everything');
+                                  },
+                                  child: const Text('Open in Orders'),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            if (matches.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 12),
+                                child: Text(
+                                  'No orders match your search.',
+                                  style: TextStyle(color: Colors.black54),
+                                ),
+                              )
+                            else
+                              for (final order in matches.take(5)) ...[
+                                OrderCard(
+                                  order: order,
+                                  showDeliveryActions: order.isActive,
+                                  distanceKm:
+                                      routeController.distanceFromOriginKm(order),
+                                ),
+                                const SizedBox(height: 10),
+                              ],
+                          ],
+                        );
+                      },
+                    ),
+                  ],
                   if (error != null) ...[
                     const SizedBox(height: 12),
                     Container(
@@ -112,47 +219,44 @@ class DashboardScreen extends StatelessWidget {
                   LayoutBuilder(
                     builder: (context, constraints) {
                       final width = constraints.maxWidth;
-                      final crossAxisCount = width >= 920
-                          ? 3
-                          : width >= 540
-                              ? 2
-                              : 1;
-                      final aspectRatio = width >= 920
-                          ? 2.1
-                          : width >= 540
-                              ? 1.85
-                              : 2.8;
+                      final crossAxisCount = width >= 1080 ? 4 : 3;
+                      final spacing = width < 600 ? 8.0 : 12.0;
+                      final aspectRatio = width < 520
+                          ? 0.90
+                          : width < 840
+                              ? 1.25
+                              : 1.75;
 
                       final metrics = [
                         _MetricData(
                           'Total orders',
                           '${c.totalOrders}',
                           Icons.inventory_2_outlined,
+                          onTap: () => nav.goToOrders(filter: 'Everything'),
                         ),
                         _MetricData(
                           'New orders',
                           '${c.newOrders}',
                           Icons.fiber_new_outlined,
+                          onTap: () => nav.goToOrders(filter: 'New'),
                         ),
                         _MetricData(
                           'Pending orders',
                           '${c.pendingOrders}',
                           Icons.pending_actions_outlined,
-                        ),
-                        _MetricData(
-                          'Out for delivery',
-                          '${c.outForDeliveryOrders}',
-                          Icons.local_shipping_outlined,
+                          onTap: () => nav.goToOrders(filter: 'All'),
                         ),
                         _MetricData(
                           'Delivered orders',
                           '${c.deliveredOrders}',
                           Icons.task_alt,
+                          onTap: () => nav.goToDelivered(paymentFilter: 'All'),
                         ),
                         _MetricData(
                           'Cancelled orders',
                           '${c.cancelledOrders}',
                           Icons.cancel_outlined,
+                          onTap: () => nav.goToOrders(filter: 'Cancelled'),
                         ),
                         _MetricData(
                           'Total delivered sales',
@@ -161,22 +265,45 @@ class DashboardScreen extends StatelessWidget {
                             compact: true,
                           ),
                           Icons.storefront_outlined,
+                          onTap: () => nav.goToPayments(filter: 'Paid'),
                         ),
                         _MetricData(
-                          'Total amount collected',
+                          'Total collected',
                           AppFormatters.currency(
                             c.totalCollected,
                             compact: true,
                           ),
                           Icons.payments_outlined,
+                          onTap: () => nav.goToPayments(filter: 'All'),
                         ),
                         _MetricData(
-                          'Outstanding payments',
+                          'Outstanding',
                           AppFormatters.currency(
                             c.totalOutstanding,
                             compact: true,
                           ),
                           Icons.account_balance_wallet_outlined,
+                          onTap: () => nav.goToPayments(filter: 'Outstanding'),
+                        ),
+                        _MetricData(
+                          'Daily Item Load',
+                          '$todayPieces / $allActivePieces pcs',
+                          Icons.checklist_rtl_outlined,
+                          onTap: () => Get.toNamed(AppRoutes.dailyPacking),
+                        ),
+                        _MetricData(
+                          'Delivery Item Map',
+                          routeController.hasOrigin
+                              ? '${routePlan.totalTravelKm.toStringAsFixed(1)} km'
+                              : '${routePlan.stops.length} stops',
+                          Icons.map_outlined,
+                          onTap: () => Get.toNamed(AppRoutes.deliveryMap),
+                        ),
+                        _MetricData(
+                          'Product Catalog',
+                          '${productsController.products.length} items',
+                          Icons.cleaning_services_outlined,
+                          onTap: () => Get.toNamed(AppRoutes.products),
                         ),
                       ];
 
@@ -186,11 +313,14 @@ class DashboardScreen extends StatelessWidget {
                         physics: const NeverScrollableScrollPhysics(),
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: crossAxisCount,
-                          crossAxisSpacing: 12,
-                          mainAxisSpacing: 12,
+                          crossAxisSpacing: spacing,
+                          mainAxisSpacing: spacing,
                           childAspectRatio: aspectRatio,
                         ),
-                        itemBuilder: (_, i) => _MetricCard(data: metrics[i]),
+                        itemBuilder: (_, i) => _MetricCard(
+                          data: metrics[i],
+                          compact: width < 600,
+                        ),
                       );
                     },
                   ),
@@ -202,71 +332,86 @@ class DashboardScreen extends StatelessWidget {
                   const SizedBox(height: 10),
                   LayoutBuilder(
                     builder: (context, constraints) {
-                      final wide = constraints.maxWidth >= 600;
+                      final width = constraints.maxWidth;
+                      final spacing = width < 600 ? 8.0 : 12.0;
+                      final aspectRatio = width < 520
+                          ? 0.95
+                          : width < 840
+                              ? 1.35
+                              : 1.95;
                       final cards = [
-                        _MetricCard(
-                          data: _MetricData(
-                            'Daily earnings',
-                            AppFormatters.currency(
-                              c.dailyEarnings,
-                              compact: true,
-                            ),
-                            Icons.today_outlined,
+                        _MetricData(
+                          'Daily earnings',
+                          AppFormatters.currency(
+                            c.dailyEarnings,
+                            compact: true,
                           ),
+                          Icons.today_outlined,
+                          onTap: () => nav.goToPayments(filter: 'All'),
                         ),
-                        _MetricCard(
-                          data: _MetricData(
-                            'Weekly earnings (7d)',
-                            AppFormatters.currency(
-                              c.weeklyEarnings,
-                              compact: true,
-                            ),
-                            Icons.date_range_outlined,
+                        _MetricData(
+                          'Weekly (7d)',
+                          AppFormatters.currency(
+                            c.weeklyEarnings,
+                            compact: true,
                           ),
+                          Icons.date_range_outlined,
+                          onTap: () => nav.goToPayments(filter: 'All'),
                         ),
-                        _MetricCard(
-                          data: _MetricData(
-                            'Monthly earnings',
-                            AppFormatters.currency(
-                              c.monthlyEarnings,
-                              compact: true,
-                            ),
-                            Icons.calendar_month_outlined,
+                        _MetricData(
+                          'Monthly earnings',
+                          AppFormatters.currency(
+                            c.monthlyEarnings,
+                            compact: true,
                           ),
+                          Icons.calendar_month_outlined,
+                          onTap: () => nav.goToPayments(filter: 'All'),
                         ),
                       ];
-                      if (wide) {
-                        return Row(
-                          children: [
-                            for (var i = 0; i < cards.length; i++) ...[
-                              if (i > 0) const SizedBox(width: 12),
-                              Expanded(child: cards[i]),
-                            ],
-                          ],
-                        );
-                      }
-                      return Column(
-                        children: [
-                          for (var i = 0; i < cards.length; i++) ...[
-                            if (i > 0) const SizedBox(height: 10),
-                            SizedBox(width: double.infinity, child: cards[i]),
-                          ],
-                        ],
+                      return GridView.builder(
+                        itemCount: cards.length,
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 3,
+                          crossAxisSpacing: spacing,
+                          mainAxisSpacing: spacing,
+                          childAspectRatio: aspectRatio,
+                        ),
+                        itemBuilder: (_, i) => _MetricCard(
+                          data: cards[i],
+                          compact: width < 600,
+                        ),
                       );
                     },
                   ),
                   if (recentNewOrders.isNotEmpty) ...[
                     const SizedBox(height: 24),
-                    const Text(
-                      'Newly Placed Orders',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Newly Placed Orders',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => nav.goToOrders(filter: 'New'),
+                          child: const Text('View all'),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 10),
                     for (final order in recentNewOrders) ...[
-                      OrderCard(order: order),
+                      OrderCard(
+                        order: order,
+                        distanceKm: routeController.distanceFromOriginKm(order),
+                      ),
                       const SizedBox(height: 10),
                     ],
                   ],
@@ -281,47 +426,72 @@ class DashboardScreen extends StatelessWidget {
 }
 
 class _MetricData {
-  const _MetricData(this.title, this.value, this.icon);
+  const _MetricData(this.title, this.value, this.icon, {this.onTap});
 
   final String title;
   final String value;
   final IconData icon;
+  final VoidCallback? onTap;
 }
 
 class _MetricCard extends StatelessWidget {
-  const _MetricCard({required this.data});
+  const _MetricCard({required this.data, this.compact = false});
 
   final _MetricData data;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Icon(data.icon, color: AppTheme.green),
-            const SizedBox(height: 8),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                data.value,
-                style: const TextStyle(
-                  fontSize: 21,
-                  fontWeight: FontWeight.bold,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: data.onTap,
+        child: Padding(
+          padding: EdgeInsets.all(compact ? 10 : 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Icon(
+                    data.icon,
+                    color: AppTheme.green,
+                    size: compact ? 18 : 22,
+                  ),
+                  if (data.onTap != null)
+                    Icon(
+                      Icons.arrow_forward_ios,
+                      size: compact ? 10 : 13,
+                      color: Colors.black38,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  data.value,
+                  style: TextStyle(
+                    fontSize: compact ? 16 : 20,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              data.title,
-              style: const TextStyle(color: Colors.black54, fontSize: 12),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
+              const SizedBox(height: 2),
+              Text(
+                data.title,
+                style: TextStyle(
+                  color: Colors.black54,
+                  fontSize: compact ? 11 : 12,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
         ),
       ),
     );
