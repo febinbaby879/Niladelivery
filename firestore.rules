@@ -1,0 +1,240 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: orders
+// Document ID: auto-generated or website-generated order document ID
+// Fields:
+//   - createdAt: timestamp (required, immutable, within +-24h of request.time on create)
+//   - orderId: string (required, immutable, 1..64 chars)
+//   - customerName: string (required, 1..120 chars)
+//   - phoneNumber: string (required, 1..30 chars)
+//   - deliveryAddress: string (required, 1..500 chars)
+//   - latitude: number or null (optional, -90..90)
+//   - longitude: number or null (optional, -180..180)
+//   - mapUrl: string or null (optional, empty or http(s) URL, <= 1000 chars)
+//   - products: list of maps (required, immutable, 1..100 items)
+//   - totalAmount: number (required, immutable, 0..10000000)
+//   - orderStatus: string (required; create: 'New'|'Pending'; update: 'New'|'Pending'|'Accepted'|'Out for Delivery'|'Delivered'|'Cancelled')
+//   - deliveryStatus: string (required; create: 'New'|'Pending'; update: 'New'|'Pending'|'Accepted'|'Out for Delivery'|'Delivered'|'Cancelled')
+//   - paymentStatus: string (required; create: 'Pending'|'Unpaid'; update: 'Pending'|'Unpaid'|'Partially Paid'|'Paid')
+//   - amountPaid: number (optional; create: omitted or 0; update: 0..totalAmount)
+//   - paymentHistory: list of payment maps (optional; create: omitted or empty; update: <= 100 items)
+//   - updatedAt: timestamp or null (optional; set on admin update)
+//   - deliveredAt: timestamp or null (optional; create: omitted or null; set when delivered)
+//   - updatedByUid: string or null (optional; create: omitted or null; update: == request.auth.uid if non-null)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Single-admin authorization check.
+    // SECURITY: Update 'replace-with-admin-email' to your exact Firebase Auth
+    // admin email address (lowercase) OR assign custom claim `admin: true` to
+    // your admin user. Because 'replace-with-admin-email' is not a valid email,
+    // this rule fails closed until configured. Also disable public sign-up in
+    // Firebase Authentication if using Email/Password solely for one admin.
+    function isAdmin() {
+      return isAuthenticated() &&
+        request.auth.token.firebase.sign_in_provider == 'password' &&
+        (
+          request.auth.token.get('admin', false) == true ||
+          (
+            request.auth.token.email is string &&
+            request.auth.token.email.lower() == 'replace-with-admin-email'
+          )
+        );
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+        (url.matches('^https://.*') || url.matches('^http://.*'));
+    }
+
+    function isValidOptionalCoord(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isValidProductEntry(entry) {
+      return entry is map &&
+        entry.keys().size() >= 1 &&
+        entry.keys().size() <= 20 &&
+        (!('id' in entry) || (entry.id is string && entry.id.size() <= 64)) &&
+        (!('name' in entry) || (entry.name is string && entry.name.size() >= 1 && entry.name.size() <= 200)) &&
+        (!('price' in entry) || (entry.price is number && entry.price >= 0 && entry.price <= 10000000)) &&
+        (!('quantity' in entry) || (entry.quantity is number && entry.quantity >= 1 && entry.quantity <= 10000)) &&
+        (!('lineTotal' in entry) || (entry.lineTotal is number && entry.lineTotal >= 0 && entry.lineTotal <= 10000000));
+    }
+
+    function isValidPaymentRecord(entry) {
+      return entry is map &&
+        entry.keys().hasAll(['id', 'amount', 'method', 'note', 'paidAt']) &&
+        entry.keys().hasOnly(['id', 'amount', 'method', 'note', 'paidAt', 'recordedByUid']) &&
+        entry.id is string && entry.id.size() >= 1 && entry.id.size() <= 64 &&
+        entry.amount is number && entry.amount > 0 && entry.amount <= 10000000 &&
+        entry.method is string && entry.method in ['Cash', 'Online', 'UPI'] &&
+        entry.note is string && entry.note.size() <= 300 &&
+        entry.paidAt is timestamp &&
+        (!('recordedByUid' in entry) ||
+          entry.recordedByUid == null ||
+          (entry.recordedByUid is string && entry.recordedByUid.size() >= 1 && entry.recordedByUid.size() <= 128));
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidOrder(data) {
+      return hasOnlyAllowedFields([
+          'createdAt',
+          'orderId',
+          'customerName',
+          'phoneNumber',
+          'deliveryAddress',
+          'latitude',
+          'longitude',
+          'mapUrl',
+          'products',
+          'totalAmount',
+          'orderStatus',
+          'deliveryStatus',
+          'paymentStatus',
+          'amountPaid',
+          'paymentHistory',
+          'updatedAt',
+          'deliveredAt',
+          'updatedByUid'
+        ]) &&
+        hasRequiredFields([
+          'createdAt',
+          'orderId',
+          'customerName',
+          'phoneNumber',
+          'deliveryAddress',
+          'products',
+          'totalAmount',
+          'orderStatus',
+          'deliveryStatus',
+          'paymentStatus'
+        ]) &&
+        data.createdAt is timestamp &&
+        data.orderId is string && data.orderId.size() >= 1 && data.orderId.size() <= 64 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
+        data.phoneNumber is string && data.phoneNumber.size() >= 1 && data.phoneNumber.size() <= 30 &&
+        data.deliveryAddress is string && data.deliveryAddress.size() >= 1 && data.deliveryAddress.size() <= 500 &&
+        isValidOptionalCoord(data, 'latitude', -90, 90) &&
+        isValidOptionalCoord(data, 'longitude', -180, 180) &&
+        (!('mapUrl' in data) ||
+          data.mapUrl == null ||
+          (data.mapUrl is string && data.mapUrl.size() <= 1000 && (data.mapUrl == '' || isValidUrl(data.mapUrl)))) &&
+        data.products is list &&
+        data.products.size() >= 1 &&
+        data.products.size() <= 100 &&
+        isValidProductEntry(data.products[0]) &&
+        data.totalAmount is number &&
+        data.totalAmount >= 0 &&
+        data.totalAmount <= 10000000 &&
+        data.orderStatus is string &&
+        data.orderStatus in ['New', 'Pending', 'Accepted', 'Out for Delivery', 'Delivered', 'Cancelled'] &&
+        data.deliveryStatus is string &&
+        data.deliveryStatus in ['New', 'Pending', 'Accepted', 'Out for Delivery', 'Delivered', 'Cancelled'] &&
+        data.paymentStatus is string &&
+        data.paymentStatus in ['Pending', 'Unpaid', 'Partially Paid', 'Paid'] &&
+        (!('amountPaid' in data) ||
+          (data.amountPaid is number && data.amountPaid >= 0 && data.amountPaid <= data.totalAmount)) &&
+        (!('paymentHistory' in data) ||
+          (data.paymentHistory is list &&
+           data.paymentHistory.size() <= 100 &&
+           (data.paymentHistory.size() == 0 || isValidPaymentRecord(data.paymentHistory[data.paymentHistory.size() - 1])))) &&
+        (!('updatedAt' in data) || data.updatedAt == null || data.updatedAt is timestamp) &&
+        (!('deliveredAt' in data) || data.deliveredAt == null || data.deliveredAt is timestamp) &&
+        (!('updatedByUid' in data) ||
+          data.updatedByUid == null ||
+          (data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128));
+    }
+
+    function isValidInitialOrderCreate(data) {
+      return data.orderStatus in ['New', 'Pending'] &&
+        data.deliveryStatus in ['New', 'Pending'] &&
+        data.paymentStatus in ['Pending', 'Unpaid'] &&
+        data.createdAt >= request.time - duration.value(24, 'h') &&
+        data.createdAt <= request.time + duration.value(24, 'h') &&
+        (!('amountPaid' in data) || data.amountPaid == 0) &&
+        (!('paymentHistory' in data) || data.paymentHistory.size() == 0) &&
+        (!('deliveredAt' in data) || data.deliveredAt == null) &&
+        (!('updatedByUid' in data) || data.updatedByUid == null);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /orders/{orderDocId} {
+      // Only the single authorized admin can read/list orders (contains customer PII).
+      allow read: if isAdmin();
+
+      // Public customer ordering website creates new orders without Firebase Auth,
+      // subject to strict schema, size, range, and initial-state validation.
+      allow create: if isValidOrder(request.resource.data) &&
+        isValidInitialOrderCreate(request.resource.data);
+
+      // Only the authorized admin can update orders (status, delivery, payments).
+      // Core order/financial fields remain immutable after creation.
+      allow update: if isAdmin() &&
+        isValidOrder(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt', 'orderId', 'products', 'totalAmount']) &&
+        (!('updatedByUid' in request.resource.data) ||
+          request.resource.data.updatedByUid == null ||
+          request.resource.data.updatedByUid == request.auth.uid);
+
+      // Never allow order deletion from client SDKs.
+      allow delete: if false;
+    }
+
+    // Default deny for all other collections and subcollections.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

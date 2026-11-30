@@ -1,0 +1,25 @@
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "ninth-territory-398913",
+          "appId": "1:1039043044554:android:c159d24b9190c37e9a8033",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "ninth-territory-398913",
+          "configurations": {
+            "android": "1:1039043044554:android:c159d24b9190c37e9a8033",
+            "web": "1:1039043044554:web:29e6ceb8a0b154589a8033"
+          }
+        }
+      }
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules"
+  }
+}
