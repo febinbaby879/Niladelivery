@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/theme/status_colors.dart';
 import '../../../../core/widgets/responsive_layout.dart';
 import '../../../delivery/presentation/controllers/location_route_controller.dart';
 import '../../../delivery/presentation/screens/delivery_map_screen.dart';
@@ -195,15 +196,39 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 spacing: 8,
                 runSpacing: 6,
                 children: [
-                  for (final option in const [
-                    ('All', 'Active / Pending'),
-                    ('New', 'New'),
-                    ('Cancelled', 'Cancelled'),
-                    ('Everything', 'All Orders'),
+                  for (final option in [
+                    ('All', 'Active / Pending', StatusColors.orderPending),
+                    ('New', 'New', StatusColors.orderNew),
+                    ('Cancelled', 'Cancelled', StatusColors.orderCancelled),
+                    ('Everything', 'All Orders', StatusColors.neutral),
                   ])
                     ChoiceChip(
-                      label: Text(option.$2),
+                      avatar: Container(
+                        width: 9,
+                        height: 9,
+                        decoration: BoxDecoration(
+                          color: option.$3.accent,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      label: Text(
+                        option.$2,
+                        style: TextStyle(
+                          color: activeFilter == option.$1
+                              ? option.$3.foreground
+                              : null,
+                          fontWeight: activeFilter == option.$1
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                        ),
+                      ),
                       selected: activeFilter == option.$1,
+                      selectedColor: option.$3.background,
+                      side: BorderSide(
+                        color: activeFilter == option.$1
+                            ? option.$3.border
+                            : const Color(0xFFDCE5DF),
+                      ),
                       onSelected: (_) => c.currentFilter.value = option.$1,
                     ),
                 ],

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../app/theme/app_theme.dart';
+import '../theme/status_colors.dart';
 
 class ResponsiveBreakpoints {
   static const double compactMax = 600;
@@ -103,47 +104,36 @@ class StatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final lower = status.trim().toLowerCase();
-    final (Color bg, Color fg) = switch (lower) {
-      'new' || 'pending' => (
-          const Color(0xFFFFF4E5),
-          const Color(0xFF9A5B00),
-        ),
-      'accepted' => (
-          const Color(0xFFE8F1FF),
-          const Color(0xFF1557B0),
-        ),
-      'out for delivery' => (
-          const Color(0xFFE0F7FA),
-          const Color(0xFF006978),
-        ),
-      'delivered' => (
-          AppTheme.paleGreen,
-          AppTheme.darkGreen,
-        ),
-      'cancelled' => (
-          const Color(0xFFFFEBEE),
-          const Color(0xFFB71C1C),
-        ),
-      _ => (
-          const Color(0xFFF1F3F4),
-          Colors.black87,
-        ),
-    };
+    final style = StatusColors.forOrderStatus(status);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: bg,
+        color: style.background,
         borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: style.border),
       ),
-      child: Text(
-        status,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: fg,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: style.accent,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            status,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: style.foreground,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -156,29 +146,79 @@ class PaymentBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final lower = status.trim().toLowerCase();
-    final (Color bg, Color fg) = switch (lower) {
-      'paid' => (AppTheme.paleGreen, AppTheme.darkGreen),
-      'partially paid' => (
-          const Color(0xFFFFF4E5),
-          const Color(0xFF9A5B00),
-        ),
-      _ => (const Color(0xFFFFEBEE), const Color(0xFFB71C1C)),
-    };
+    final style = StatusColors.forPaymentStatus(status);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: bg,
+        color: style.background,
         borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: style.border),
       ),
-      child: Text(
-        status,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: fg,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(style.icon, size: 13, color: style.foreground),
+          const SizedBox(width: 5),
+          Text(
+            status,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: style.foreground,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class StockStatusBadge extends StatelessWidget {
+  const StockStatusBadge({
+    super.key,
+    required this.inStock,
+    this.compact = false,
+  });
+
+  final bool inStock;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = StatusColors.forStock(inStock: inStock);
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 7 : 9,
+        vertical: compact ? 2 : 4,
+      ),
+      decoration: BoxDecoration(
+        color: style.background,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: style.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: compact ? 6 : 7,
+            height: compact ? 6 : 7,
+            decoration: BoxDecoration(
+              color: style.accent,
+              shape: BoxShape.circle,
+            ),
+          ),
+          SizedBox(width: compact ? 4 : 5),
+          Text(
+            inStock ? (compact ? 'In Stock' : 'In Stock') : (compact ? 'Out' : 'Out of Stock'),
+            style: TextStyle(
+              fontSize: compact ? 10 : 11,
+              fontWeight: FontWeight.w700,
+              color: style.foreground,
+            ),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
       ),
     );
   }

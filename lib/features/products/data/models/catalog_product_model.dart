@@ -11,6 +11,7 @@ class CatalogProductModel extends CatalogProduct {
     required super.description,
     required super.inStock,
     required super.createdAt,
+    super.images = const [],
     super.updatedAt,
   });
 
@@ -43,8 +44,23 @@ class CatalogProductModel extends CatalogProduct {
       description: data['description']?.toString().trim() ?? '',
       inStock: data['inStock'] is bool ? data['inStock'] as bool : true,
       createdAt: _parseDate(data['createdAt']) ?? DateTime.now(),
+      images: _parseImages(data),
       updatedAt: _parseDate(data['updatedAt']),
     );
+  }
+
+  static List<String> _parseImages(Map<String, dynamic> data) {
+    final rawList = data['images'];
+    if (rawList is Iterable) {
+      final parsed = rawList
+          .map((e) => e?.toString().trim() ?? '')
+          .where((s) => s.isNotEmpty)
+          .toList();
+      if (parsed.isNotEmpty) return parsed;
+    }
+    final legacySingle = data['imageUrl']?.toString().trim() ?? '';
+    if (legacySingle.isNotEmpty) return [legacySingle];
+    return const [];
   }
 
   static DateTime? _parseDate(Object? value) {

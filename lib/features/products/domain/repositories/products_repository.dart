@@ -12,6 +12,7 @@ abstract class ProductsRepository {
     required String category,
     required String description,
     required bool inStock,
+    List<String> images = const [],
   });
 
   Future<void> updateProduct(CatalogProduct product);

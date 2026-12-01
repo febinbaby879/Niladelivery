@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +8,8 @@ import 'package:get/get.dart';
 import 'package:nila_delivery/app/routes/app_pages.dart';
 import 'package:nila_delivery/app/theme/app_theme.dart';
 import 'package:nila_delivery/core/constants/app_constants.dart';
+import 'package:nila_delivery/core/theme/status_colors.dart';
+import 'package:nila_delivery/core/utils/product_image_helper.dart';
 import 'package:nila_delivery/features/authentication/presentation/controllers/auth_controller.dart';
 import 'package:nila_delivery/features/authentication/presentation/screens/login_screen.dart';
 import 'package:nila_delivery/features/dashboard/presentation/controllers/dashboard_controller.dart';
@@ -14,6 +18,7 @@ import 'package:nila_delivery/features/orders/data/models/order_model.dart';
 import 'package:nila_delivery/features/orders/domain/entities/order_entity.dart';
 import 'package:nila_delivery/features/orders/domain/repositories/orders_repository.dart';
 import 'package:nila_delivery/features/orders/presentation/controllers/orders_controller.dart';
+import 'package:nila_delivery/features/products/data/models/catalog_product_model.dart';
 import 'package:nila_delivery/features/products/domain/entities/catalog_product.dart';
 import 'package:nila_delivery/features/products/domain/repositories/products_repository.dart';
 import 'package:nila_delivery/features/products/presentation/controllers/products_controller.dart';
@@ -127,6 +132,7 @@ class _FakeProductsRepository implements ProductsRepository {
     required String category,
     required String description,
     required bool inStock,
+    List<String> images = const [],
   }) async {
     _products.add(
       CatalogProduct(
@@ -137,6 +143,7 @@ class _FakeProductsRepository implements ProductsRepository {
         category: category,
         description: description,
         inStock: inStock,
+        images: images,
         createdAt: DateTime.now(),
       ),
     );
@@ -664,5 +671,113 @@ void main() {
 
     await tester.pump(const Duration(seconds: 4));
     await tester.pumpAndSettle();
+  });
+
+  test('ProductImageHelper accepts only PNG/WebP and rejects other formats',
+      () {
+    // 1x1 transparent PNG
+    final validPng = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+    );
+    final pngResult = ProductImageHelper.buildValidatedDataUrl(
+      bytes: validPng,
+      fileName: 'dishwash.png',
+    );
+    expect(pngResult.mimeType, 'image/png');
+    expect(pngResult.dataUrl, startsWith('data:image/png;base64,'));
+    expect(ProductImageHelper.decodeDataUrl(pngResult.dataUrl), validPng);
+
+    // Minimal RIFF...WEBP header
+    final validWebp = Uint8List.fromList([
+      0x52, 0x49, 0x46, 0x46, 0x1A, 0x00, 0x00, 0x00, // RIFF
+      0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20, // WEBP VP8
+    ]);
+    final webpResult = ProductImageHelper.buildValidatedDataUrl(
+      bytes: validWebp,
+      fileName: 'floor.webp',
+    );
+    expect(webpResult.mimeType, 'image/webp');
+    expect(webpResult.dataUrl, startsWith('data:image/webp;base64,'));
+
+    // Reject JPEG header even if renamed .png
+    final jpegBytes = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 0, 16]);
+    expect(
+      () => ProductImageHelper.buildValidatedDataUrl(
+        bytes: jpegBytes,
+        fileName: 'fake.png',
+      ),
+      throwsFormatException,
+    );
+  });
+
+  test('Every status has separate distinct identification colors', () {
+    final orderAccents = [
+      StatusColors.forOrderStatus('New').accent,
+      StatusColors.forOrderStatus('Pending').accent,
+      StatusColors.forOrderStatus('Accepted').accent,
+      StatusColors.forOrderStatus('Out for Delivery').accent,
+      StatusColors.forOrderStatus('Delivered').accent,
+      StatusColors.forOrderStatus('Cancelled').accent,
+    ];
+    expect(orderAccents.toSet().length, orderAccents.length);
+
+    final paymentAccents = [
+      StatusColors.forPaymentStatus('Paid').accent,
+      StatusColors.forPaymentStatus('Partially Paid').accent,
+      StatusColors.forPaymentStatus('Pending').accent,
+      StatusColors.forPaymentStatus('Unpaid').accent,
+    ];
+    expect(paymentAccents.toSet().length, paymentAccents.length);
+
+    expect(
+      StatusColors.forStock(inStock: true).accent,
+      isNot(StatusColors.forStock(inStock: false).accent),
+    );
+  });
+
+  testWidgets('ProductsScreen has no PopupMenuButton and shows PNG/WebP upload',
+      (tester) async {
+    const pngDataUrl =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
+    // CatalogProductModel reads string arrays (`images`) cleanly
+    final fromArray = CatalogProductModel.fromMap('dishwash', {
+      'id': 'dishwash',
+      'name': 'Fresh Dish Wash',
+      'price': 149,
+      'category': 'Kitchen',
+      'description': 'Concentrated formula',
+      'inStock': true,
+      'images': [pngDataUrl, pngDataUrl],
+    });
+    expect(fromArray.images, hasLength(2));
+    expect(fromArray.imageUrl, pngDataUrl);
+
+    final prodRepo = _FakeProductsRepository([fromArray]);
+    addTearDown(prodRepo.dispose);
+
+    final prodCtrl = Get.put(
+      ProductsController(repository: prodRepo, autoStart: false),
+      permanent: true,
+    );
+    prodCtrl.startListening();
+
+    await tester.binding.setSurfaceSize(const Size(1280, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      const GetMaterialApp(home: ProductsScreen()),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(PopupMenuButton<String>), findsNothing);
+    expect(find.text('Fresh Dish Wash'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+    expect(find.byType(Image), findsOneWidget);
+
+    await tester.tap(find.text('Add Product'));
+    await tester.pumpAndSettle();
+    expect(find.text('Create Product'), findsNWidgets(2));
+    expect(find.text('Upload PNG / WebP'), findsOneWidget);
   });
 }

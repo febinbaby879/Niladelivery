@@ -116,6 +116,7 @@ class ProductsController extends GetxController {
     required String category,
     required String description,
     required bool inStock,
+    List<String> images = const [],
   }) async {
     isSaving.value = true;
     try {
@@ -126,6 +127,7 @@ class ProductsController extends GetxController {
         category: category,
         description: description,
         inStock: inStock,
+        images: images,
       );
       if (_sub == null) {
         await refreshProducts();
@@ -183,6 +185,7 @@ class ProductsController extends GetxController {
               'category': p.category,
               'description': p.description,
               'inStock': p.inStock,
+              'images': p.images,
               'createdAt': p.createdAt.toIso8601String(),
               'updatedAt': p.updatedAt?.toIso8601String(),
             },

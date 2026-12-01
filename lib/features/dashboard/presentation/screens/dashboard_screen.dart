@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/theme/status_colors.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/responsive_layout.dart';
 import '../../../delivery/presentation/controllers/location_route_controller.dart';
@@ -238,24 +239,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           'New orders',
                           '${c.newOrders}',
                           Icons.fiber_new_outlined,
+                          style: StatusColors.orderNew,
                           onTap: () => nav.goToOrders(filter: 'New'),
                         ),
                         _MetricData(
                           'Pending orders',
                           '${c.pendingOrders}',
                           Icons.pending_actions_outlined,
+                          style: StatusColors.orderPending,
                           onTap: () => nav.goToOrders(filter: 'All'),
                         ),
                         _MetricData(
                           'Delivered orders',
                           '${c.deliveredOrders}',
                           Icons.task_alt,
+                          style: StatusColors.orderDelivered,
                           onTap: () => nav.goToDelivered(paymentFilter: 'All'),
                         ),
                         _MetricData(
                           'Cancelled orders',
                           '${c.cancelledOrders}',
                           Icons.cancel_outlined,
+                          style: StatusColors.orderCancelled,
                           onTap: () => nav.goToOrders(filter: 'Cancelled'),
                         ),
                         _MetricData(
@@ -265,6 +270,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             compact: true,
                           ),
                           Icons.storefront_outlined,
+                          style: StatusColors.orderOutForDelivery,
                           onTap: () => nav.goToPayments(filter: 'Paid'),
                         ),
                         _MetricData(
@@ -274,6 +280,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             compact: true,
                           ),
                           Icons.payments_outlined,
+                          style: StatusColors.paymentPaid,
                           onTap: () => nav.goToPayments(filter: 'All'),
                         ),
                         _MetricData(
@@ -283,12 +290,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             compact: true,
                           ),
                           Icons.account_balance_wallet_outlined,
+                          style: StatusColors.paymentUnpaid,
                           onTap: () => nav.goToPayments(filter: 'Outstanding'),
                         ),
                         _MetricData(
                           'Daily Item Load',
                           '$todayPieces / $allActivePieces pcs',
                           Icons.checklist_rtl_outlined,
+                          style: StatusColors.orderAccepted,
                           onTap: () => Get.toNamed(AppRoutes.dailyPacking),
                         ),
                         _MetricData(
@@ -297,12 +306,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               ? '${routePlan.totalTravelKm.toStringAsFixed(1)} km'
                               : '${routePlan.stops.length} stops',
                           Icons.map_outlined,
+                          style: StatusColors.orderOutForDelivery,
                           onTap: () => Get.toNamed(AppRoutes.deliveryMap),
                         ),
                         _MetricData(
                           'Product Catalog',
                           '${productsController.products.length} items',
                           Icons.cleaning_services_outlined,
+                          style: StatusColors.stockIn,
                           onTap: () => Get.toNamed(AppRoutes.products),
                         ),
                       ];
@@ -426,11 +437,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
 }
 
 class _MetricData {
-  const _MetricData(this.title, this.value, this.icon, {this.onTap});
+  const _MetricData(
+    this.title,
+    this.value,
+    this.icon, {
+    this.style,
+    this.onTap,
+  });
 
   final String title;
   final String value;
   final IconData icon;
+  final StatusStyle? style;
   final VoidCallback? onTap;
 }
 
@@ -442,8 +460,18 @@ class _MetricCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = data.style;
+    final accentColor = s?.accent ?? AppTheme.green;
+    final badgeBg = s?.background ?? AppTheme.paleGreen;
+    final borderColor =
+        s != null ? s.border.withOpacity(0.75) : const Color(0xFFE4ECE7);
+
     return Card(
       clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: borderColor),
+      ),
       child: InkWell(
         onTap: data.onTap,
         child: Padding(
@@ -455,10 +483,17 @@ class _MetricCard extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Icon(
-                    data.icon,
-                    color: AppTheme.green,
-                    size: compact ? 18 : 22,
+                  Container(
+                    padding: EdgeInsets.all(compact ? 5 : 7),
+                    decoration: BoxDecoration(
+                      color: badgeBg,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      data.icon,
+                      color: s?.foreground ?? accentColor,
+                      size: compact ? 16 : 19,
+                    ),
                   ),
                   if (data.onTap != null)
                     Icon(
@@ -477,6 +512,7 @@ class _MetricCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: compact ? 16 : 20,
                     fontWeight: FontWeight.bold,
+                    color: s?.foreground ?? const Color(0xFF111827),
                   ),
                 ),
               ),

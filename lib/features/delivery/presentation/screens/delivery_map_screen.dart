@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/theme/status_colors.dart';
 import '../../../../core/utils/app_logger.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/responsive_layout.dart';
@@ -237,10 +238,9 @@ class _DeliveryMapScreenState extends State<DeliveryMapScreen> {
                 child: CircleAvatar(
                   backgroundColor: _selectedStop?.order.docId ==
                           stop.order.docId
-                      ? Colors.orange.shade700
-                      : (stop.order.isNewOrPending
-                          ? AppTheme.green
-                          : const Color(0xFF1557B0)),
+                      ? const Color(0xFF111827)
+                      : StatusColors.forOrderStatus(stop.order.effectiveStatus)
+                          .accent,
                   child: Text(
                     '${stop.stopNumber}',
                     style: const TextStyle(

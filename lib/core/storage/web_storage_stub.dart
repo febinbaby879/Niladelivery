@@ -1,3 +1,5 @@
+import '../utils/product_image_helper.dart';
+
 final Map<String, String> _memoryStorage = <String, String>{};
 
 String? readLocalStorage(String key) => _memoryStorage[key];
@@ -24,3 +26,7 @@ bool downloadJsonFile(String filename, String content) => downloadTextFile(
     );
 
 Future<String?> pickJsonFile() async => null;
+
+Future<ProductImagePickResult?> pickProductImageFile() async => null;
+
+Future<List<ProductImagePickResult>> pickProductImageFiles() async => const [];

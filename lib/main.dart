@@ -38,11 +38,10 @@ class NilaDeliveryApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => GetMaterialApp(
-        title: 'Nila Home Care Delivery',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light,
-        initialBinding: InitialBinding(),
-        initialRoute: AppPages.initial,
-        getPages: AppPages.pages,
-      );
+      title: 'Nila Home Care Delivery',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light,
+      initialBinding: InitialBinding(),
+      initialRoute: AppPages.initial,
+      getPages: AppPages.pages);
 }

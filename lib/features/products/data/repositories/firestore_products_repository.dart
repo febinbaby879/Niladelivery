@@ -64,6 +64,7 @@ class FirestoreProductsRepository implements ProductsRepository {
     required String category,
     required String description,
     required bool inStock,
+    List<String> images = const [],
   }) async {
     try {
       final docRef = _productsRef.doc(id);
@@ -74,6 +75,7 @@ class FirestoreProductsRepository implements ProductsRepository {
         'category': category,
         'description': description,
         'inStock': inStock,
+        'images': images,
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
@@ -95,6 +97,7 @@ class FirestoreProductsRepository implements ProductsRepository {
         'category': product.category,
         'description': product.description,
         'inStock': product.inStock,
+        'images': product.images,
         'updatedAt': FieldValue.serverTimestamp(),
       });
       AppLogger.info(

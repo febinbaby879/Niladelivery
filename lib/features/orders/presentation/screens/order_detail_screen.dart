@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../../core/constants/app_constants.dart';
+import '../../../../core/theme/status_colors.dart';
 import '../../../../core/utils/app_logger.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/responsive_layout.dart';
@@ -338,17 +339,62 @@ class _DeliveryWorkflowCard extends StatelessWidget {
               runSpacing: 6,
               children: [
                 for (final s in steps)
+                  Builder(
+                    builder: (_) {
+                      final active = _matchesStep(order, s);
+                      final effectiveStyle = active
+                          ? StatusColors.forOrderStatus(order.effectiveStatus)
+                          : StatusColors.forOrderStatus(s);
+                      return Chip(
+                        avatar: Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: active
+                                ? effectiveStyle.accent
+                                : Colors.black26,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        label: Text(
+                          s == AppConstants.statusPending ? 'New / Pending' : s,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight:
+                                active ? FontWeight.w700 : FontWeight.w500,
+                            color: active ? effectiveStyle.foreground : null,
+                          ),
+                        ),
+                        backgroundColor: active
+                            ? effectiveStyle.background
+                            : const Color(0xFFF3F5F4),
+                        side: active
+                            ? BorderSide(color: effectiveStyle.border)
+                            : BorderSide.none,
+                        visualDensity: VisualDensity.compact,
+                      );
+                    },
+                  ),
+                if (order.isCancelled)
                   Chip(
-                    label: Text(
-                      s == AppConstants.statusPending ? 'New / Pending' : s,
-                      style: const TextStyle(fontSize: 12),
+                    avatar: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFDC2626),
+                        shape: BoxShape.circle,
+                      ),
                     ),
-                    backgroundColor: _matchesStep(order, s)
-                        ? AppTheme.paleGreen
-                        : const Color(0xFFF3F5F4),
-                    side: _matchesStep(order, s)
-                        ? const BorderSide(color: AppTheme.green)
-                        : BorderSide.none,
+                    label: Text(
+                      'Cancelled',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: StatusColors.orderCancelled.foreground,
+                      ),
+                    ),
+                    backgroundColor: StatusColors.orderCancelled.background,
+                    side: BorderSide(color: StatusColors.orderCancelled.border),
                     visualDensity: VisualDensity.compact,
                   ),
               ],

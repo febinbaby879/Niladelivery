@@ -8,6 +8,7 @@ class CatalogProduct {
     required this.description,
     required this.inStock,
     required this.createdAt,
+    this.images = const [],
     this.updatedAt,
   });
 
@@ -19,7 +20,10 @@ class CatalogProduct {
   final String description;
   final bool inStock;
   final DateTime createdAt;
+  final List<String> images;
   final DateTime? updatedAt;
+
+  String get imageUrl => images.isNotEmpty ? images.first : '';
 
   CatalogProduct copyWith({
     String? docId,
@@ -30,6 +34,7 @@ class CatalogProduct {
     String? description,
     bool? inStock,
     DateTime? createdAt,
+    List<String>? images,
     DateTime? updatedAt,
   }) =>
       CatalogProduct(
@@ -41,6 +46,7 @@ class CatalogProduct {
         description: description ?? this.description,
         inStock: inStock ?? this.inStock,
         createdAt: createdAt ?? this.createdAt,
+        images: images ?? this.images,
         updatedAt: updatedAt ?? this.updatedAt,
       );
 }

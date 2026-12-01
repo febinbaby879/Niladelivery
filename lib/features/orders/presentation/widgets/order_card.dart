@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/theme/status_colors.dart';
 import '../../../../core/utils/app_logger.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/responsive_layout.dart';
@@ -34,17 +35,28 @@ class OrderCard extends StatelessWidget {
       longitude: order.longitude,
       address: order.deliveryAddress,
     );
+    final statusStyle = StatusColors.forOrderStatus(order.effectiveStatus);
 
     return Card(
       clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: statusStyle.border.withOpacity(0.7)),
+      ),
       child: InkWell(
         onTap: () => Get.toNamed(
           AppRoutes.orderDetail,
           arguments: order.docId,
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border(
+              top: BorderSide(color: statusStyle.accent, width: 4),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
@@ -230,6 +242,7 @@ class OrderCard extends StatelessWidget {
               ),
             ],
           ),
+        ),
         ),
       ),
     );

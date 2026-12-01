@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../../core/constants/app_constants.dart';
+import '../../../../core/theme/status_colors.dart';
 import '../../../../core/widgets/responsive_layout.dart';
 import '../../../orders/presentation/controllers/orders_controller.dart';
 import '../../../orders/presentation/widgets/order_card.dart';
@@ -75,15 +76,51 @@ class _CompletedOrdersScreenState extends State<CompletedOrdersScreen> {
                 spacing: 8,
                 runSpacing: 6,
                 children: [
-                  for (final option in const [
-                    ('All', 'All delivered'),
-                    (AppConstants.paymentPaid, 'Paid'),
-                    (AppConstants.paymentPartiallyPaid, 'Partially Paid'),
-                    (AppConstants.paymentUnpaid, 'Unpaid'),
+                  for (final option in [
+                    ('All', 'All delivered', StatusColors.orderDelivered),
+                    (
+                      AppConstants.paymentPaid,
+                      'Paid',
+                      StatusColors.paymentPaid,
+                    ),
+                    (
+                      AppConstants.paymentPartiallyPaid,
+                      'Partially Paid',
+                      StatusColors.paymentPartial,
+                    ),
+                    (
+                      AppConstants.paymentUnpaid,
+                      'Unpaid',
+                      StatusColors.paymentUnpaid,
+                    ),
                   ])
                     ChoiceChip(
-                      label: Text(option.$2),
+                      avatar: Container(
+                        width: 9,
+                        height: 9,
+                        decoration: BoxDecoration(
+                          color: option.$3.accent,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      label: Text(
+                        option.$2,
+                        style: TextStyle(
+                          color: filter == option.$1
+                              ? option.$3.foreground
+                              : null,
+                          fontWeight: filter == option.$1
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                        ),
+                      ),
                       selected: filter == option.$1,
+                      selectedColor: option.$3.background,
+                      side: BorderSide(
+                        color: filter == option.$1
+                            ? option.$3.border
+                            : const Color(0xFFDCE5DF),
+                      ),
                       onSelected: (_) =>
                           c.completedPaymentFilter.value = option.$1,
                     ),

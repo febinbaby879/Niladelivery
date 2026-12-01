@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/theme/status_colors.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/responsive_layout.dart';
 import '../../../dashboard/presentation/controllers/dashboard_controller.dart';
@@ -188,16 +189,40 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      for (final option in const [
-                        'Outstanding',
-                        'Paid',
-                        'All',
+                      for (final option in [
+                        ('Outstanding', StatusColors.paymentUnpaid),
+                        ('Paid', StatusColors.paymentPaid),
+                        ('All', StatusColors.neutral),
                       ])
                         ChoiceChip(
-                          label: Text(option),
-                          selected: filter == option,
-                          onSelected: (_) =>
-                              ordersController.paymentTabFilter.value = option,
+                          avatar: Container(
+                            width: 9,
+                            height: 9,
+                            decoration: BoxDecoration(
+                              color: option.$2.accent,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          label: Text(
+                            option.$1,
+                            style: TextStyle(
+                              color: filter == option.$1
+                                  ? option.$2.foreground
+                                  : null,
+                              fontWeight: filter == option.$1
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                            ),
+                          ),
+                          selected: filter == option.$1,
+                          selectedColor: option.$2.background,
+                          side: BorderSide(
+                            color: filter == option.$1
+                                ? option.$2.border
+                                : const Color(0xFFDCE5DF),
+                          ),
+                          onSelected: (_) => ordersController
+                              .paymentTabFilter.value = option.$1,
                         ),
                     ],
                   ),
