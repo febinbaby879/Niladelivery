@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../../products/data/models/catalog_product_model.dart';
 import '../../domain/entities/order_entity.dart';
 
 class ProductModel extends ProductItem {
@@ -8,6 +9,8 @@ class ProductModel extends ProductItem {
     required super.price,
     required super.quantity,
     required super.lineTotal,
+    super.isCombo = false,
+    super.comboItems = const [],
   });
 
   factory ProductModel.fromMap(Map<String, dynamic> map) {
@@ -16,6 +19,12 @@ class ProductModel extends ProductItem {
     final rawLineTotal = map['lineTotal'];
     final lineTotal =
         rawLineTotal != null ? _toDouble(rawLineTotal) : price * quantity;
+    final comboItems = CatalogProductModel.parseComboItems(
+      map['comboItems'] ?? map['bundleItems'] ?? map['items'],
+    );
+    final isCombo =
+        (map['isCombo'] is bool ? map['isCombo'] as bool : false) ||
+            comboItems.isNotEmpty;
 
     return ProductModel(
       id: map['id']?.toString() ?? '',
@@ -25,6 +34,8 @@ class ProductModel extends ProductItem {
       price: price,
       quantity: quantity,
       lineTotal: lineTotal,
+      isCombo: isCombo,
+      comboItems: comboItems,
     );
   }
 
@@ -34,6 +45,9 @@ class ProductModel extends ProductItem {
         'price': price,
         'quantity': quantity,
         'lineTotal': lineTotal,
+        if (isCombo) 'isCombo': isCombo,
+        if (comboItems.isNotEmpty)
+          'comboItems': comboItems.map((e) => e.toMap()).toList(),
       };
 }
 

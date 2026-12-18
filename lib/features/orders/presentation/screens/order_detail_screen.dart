@@ -11,6 +11,7 @@ import '../../../delivery/presentation/controllers/location_route_controller.dar
 import '../../domain/entities/order_entity.dart';
 import '../controllers/orders_controller.dart';
 import '../widgets/delivery_confirm_dialog.dart';
+import '../widgets/order_items_list.dart';
 import '../widgets/payment_dialog.dart';
 
 class OrderDetailScreen extends StatelessWidget {
@@ -245,43 +246,10 @@ class _ProductsCard extends StatelessWidget {
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
             ),
             const Divider(height: 20),
-            if (order.products.isEmpty)
-              const Text(
-                'No line items listed.',
-                style: TextStyle(color: Colors.black54),
-              )
-            else
-              for (final item in order.products)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              item.name,
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w500),
-                            ),
-                            Text(
-                              '${item.quantity} × ${AppFormatters.currency(item.price)}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: Colors.black54,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Text(
-                        AppFormatters.currency(item.lineTotal),
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                    ],
-                  ),
-                ),
+            OrderItemsList(
+              items: order.products,
+              compact: false,
+            ),
             const Divider(height: 20),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,

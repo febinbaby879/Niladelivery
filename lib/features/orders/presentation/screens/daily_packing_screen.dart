@@ -74,6 +74,16 @@ class _DailyPackingScreenState extends State<DailyPackingScreen> {
                         dense: true,
                         contentPadding: EdgeInsets.zero,
                         title: Text('#${b.orderId} · ${b.customerName}'),
+                        subtitle: b.viaCombo != null
+                            ? Text(
+                                'via ${b.viaCombo}',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: Color(0xFF6D28D9),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              )
+                            : null,
                         trailing: Text(
                           '× ${b.quantity}',
                           style: const TextStyle(
@@ -139,7 +149,8 @@ class _DailyPackingScreenState extends State<DailyPackingScreen> {
                       item.orderBreakdowns.any(
                         (b) =>
                             b.orderId.toLowerCase().contains(q) ||
-                            b.customerName.toLowerCase().contains(q),
+                            b.customerName.toLowerCase().contains(q) ||
+                            (b.viaCombo?.toLowerCase().contains(q) ?? false),
                       ),
                 )
                 .toList();

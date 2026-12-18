@@ -13,6 +13,8 @@ abstract class ProductsRepository {
     required String description,
     required bool inStock,
     List<String> images = const [],
+    bool isCombo = false,
+    List<ComboProductItem> comboItems = const [],
   });
 
   Future<void> updateProduct(CatalogProduct product);

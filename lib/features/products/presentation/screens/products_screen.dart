@@ -94,8 +94,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
         final allProducts = c.products;
         final inStockCount = allProducts.where((p) => p.inStock).length;
         final outStockCount = allProducts.length - inStockCount;
+        final comboCount = allProducts.where((p) => p.isCombo).length;
         final list = c.filteredProducts;
         final filter = c.stockFilter.value;
+        final typeFilter = c.typeFilter.value;
 
         return ResponsivePageContainer(
           child: Column(
@@ -176,6 +178,21 @@ class _ProductsScreenState extends State<ProductsScreen> {
                                     color: StatusColors.stockOut.foreground,
                                   ),
                                 ),
+                                const Text(
+                                  '•',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.black38,
+                                  ),
+                                ),
+                                Text(
+                                  '$comboCount Combos',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: StatusColors.orderAccepted.foreground,
+                                  ),
+                                ),
                               ],
                             ),
                           ],
@@ -221,6 +238,41 @@ class _ProductsScreenState extends State<ProductsScreen> {
                             onSelected: (_) => c.stockFilter.value = option.$1,
                             visualDensity: VisualDensity.compact,
                           ),
+                        for (final kind in [
+                          ('Single', 'Single', StatusColors.stockIn),
+                          ('Combo', 'Combos', StatusColors.orderAccepted),
+                        ])
+                          ChoiceChip(
+                            avatar: Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                color: kind.$3.accent,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            label: Text(
+                              kind.$2,
+                              style: TextStyle(
+                                color: typeFilter == kind.$1
+                                    ? kind.$3.foreground
+                                    : null,
+                                fontWeight: typeFilter == kind.$1
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                            selected: typeFilter == kind.$1,
+                            selectedColor: kind.$3.background,
+                            side: BorderSide(
+                              color: typeFilter == kind.$1
+                                  ? kind.$3.border
+                                  : const Color(0xFFDCE5DF),
+                            ),
+                            onSelected: (selected) => c.typeFilter.value =
+                                selected ? kind.$1 : 'All',
+                            visualDensity: VisualDensity.compact,
+                          ),
                       ],
                     ),
                   ],
@@ -251,10 +303,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
                             final cols = width >= 1080 ? 4 : 3;
                             final spacing = width < 600 ? 8.0 : 12.0;
                             final aspectRatio = width < 480
-                                ? 0.56
+                                ? 0.52
                                 : width < 720
-                                    ? 0.68
-                                    : 0.78;
+                                    ? 0.64
+                                    : 0.74;
 
                             return GridView.builder(
                               padding: const EdgeInsets.only(bottom: 84),
@@ -337,6 +389,34 @@ class _ProductGridTile extends StatelessWidget {
                       compact: compact,
                     ),
                   ),
+                  if (product.isCombo)
+                    Positioned(
+                      top: compact ? 6 : 8,
+                      left: compact ? 6 : 8,
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: compact ? 5 : 7,
+                          vertical: compact ? 2 : 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: StatusColors.orderAccepted.background,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: StatusColors.orderAccepted.border,
+                          ),
+                        ),
+                        child: Text(
+                          compact
+                              ? 'COMBO'
+                              : 'COMBO · ${product.totalComboPieces} pcs',
+                          style: TextStyle(
+                            fontSize: compact ? 8.5 : 10,
+                            fontWeight: FontWeight.w800,
+                            color: StatusColors.orderAccepted.foreground,
+                          ),
+                        ),
+                      ),
+                    ),
                   if (product.images.length > 1)
                     Positioned(
                       bottom: compact ? 6 : 8,
@@ -414,7 +494,40 @@ class _ProductGridTile extends StatelessWidget {
                         ),
                       ),
                     ],
-                    if (!compact && product.description.isNotEmpty) ...[
+                    if (product.isCombo && product.comboItems.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Expanded(
+                        child: Container(
+                          width: double.infinity,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: compact ? 5 : 7,
+                            vertical: compact ? 3 : 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: StatusColors.orderAccepted.background
+                                .withOpacity(0.45),
+                            borderRadius: BorderRadius.circular(7),
+                            border: Border.all(
+                              color: StatusColors.orderAccepted.border
+                                  .withOpacity(0.65),
+                            ),
+                          ),
+                          child: Text(
+                            product.comboItems
+                                .map((ci) => '${ci.name} ×${ci.quantity}')
+                                .join(' + '),
+                            style: TextStyle(
+                              fontSize: compact ? 9 : 11,
+                              fontWeight: FontWeight.w600,
+                              color: StatusColors.orderAccepted.foreground,
+                              height: 1.2,
+                            ),
+                            maxLines: compact ? 2 : 3,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ] else if (!compact && product.description.isNotEmpty) ...[
                       const SizedBox(height: 4),
                       Expanded(
                         child: Text(
@@ -664,8 +777,12 @@ class _ProductEditorDialogState extends State<_ProductEditorDialog> {
   late final TextEditingController _priceCtrl;
   late final TextEditingController _categoryCtrl;
   late final TextEditingController _descriptionCtrl;
+  final _customItemCtrl = TextEditingController();
   late bool _inStock;
+  late bool _isCombo;
+  late List<ComboProductItem> _comboItems;
   late List<String> _images;
+  String? _selectedCatalogProductId;
   String? _imageError;
   bool _pickingImage = false;
   bool _saving = false;
@@ -684,6 +801,8 @@ class _ProductEditorDialogState extends State<_ProductEditorDialog> {
     _categoryCtrl = TextEditingController(text: e?.category ?? '');
     _descriptionCtrl = TextEditingController(text: e?.description ?? '');
     _inStock = e?.inStock ?? true;
+    _isCombo = e?.isCombo ?? false;
+    _comboItems = List<ComboProductItem>.from(e?.comboItems ?? const []);
     _images = List<String>.from(e?.images ?? const []);
   }
 
@@ -694,7 +813,79 @@ class _ProductEditorDialogState extends State<_ProductEditorDialog> {
     _priceCtrl.dispose();
     _categoryCtrl.dispose();
     _descriptionCtrl.dispose();
+    _customItemCtrl.dispose();
     super.dispose();
+  }
+
+  List<CatalogProduct> get _availableCatalogItems {
+    final editingDocId = widget.existing?.docId;
+    return widget.controller.products
+        .where((p) => !p.isCombo && p.docId != editingDocId)
+        .toList();
+  }
+
+  void _addCatalogItemToCombo(CatalogProduct product) {
+    setState(() {
+      final idx = _comboItems.indexWhere(
+        (ci) =>
+            ci.productId.isNotEmpty &&
+            ci.productId.toLowerCase() == product.id.toLowerCase(),
+      );
+      if (idx != -1) {
+        _comboItems[idx] = _comboItems[idx].copyWith(
+          quantity: _comboItems[idx].quantity + 1,
+        );
+      } else {
+        _comboItems.add(
+          ComboProductItem(
+            productId: product.id,
+            name: product.name,
+            quantity: 1,
+            unitPrice: product.price,
+          ),
+        );
+      }
+      _selectedCatalogProductId = null;
+    });
+  }
+
+  void _addCustomItemToCombo() {
+    final name = _customItemCtrl.text.trim();
+    if (name.isEmpty) return;
+    final generatedId = name
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    setState(() {
+      final idx = _comboItems.indexWhere(
+        (ci) => ci.name.trim().toLowerCase() == name.toLowerCase(),
+      );
+      if (idx != -1) {
+        _comboItems[idx] = _comboItems[idx].copyWith(
+          quantity: _comboItems[idx].quantity + 1,
+        );
+      } else {
+        _comboItems.add(
+          ComboProductItem(
+            productId: generatedId.isEmpty ? name : generatedId,
+            name: name,
+            quantity: 1,
+          ),
+        );
+      }
+      _customItemCtrl.clear();
+    });
+  }
+
+  void _updateComboItemQty(int index, int delta) {
+    final nextQty = _comboItems[index].quantity + delta;
+    setState(() {
+      if (nextQty <= 0) {
+        _comboItems.removeAt(index);
+      } else {
+        _comboItems[index] = _comboItems[index].copyWith(quantity: nextQty);
+      }
+    });
   }
 
   Future<void> _pickImages() async {
@@ -767,6 +958,18 @@ class _ProductEditorDialogState extends State<_ProductEditorDialog> {
       return;
     }
 
+    if (_isCombo && _comboItems.isEmpty) {
+      Get.snackbar(
+        'Combo items required',
+        'Add at least one included product to this combo pack.',
+      );
+      return;
+    }
+
+    final finalComboItems = _isCombo
+        ? List<ComboProductItem>.unmodifiable(_comboItems)
+        : const <ComboProductItem>[];
+
     setState(() => _saving = true);
     try {
       if (_isEditing) {
@@ -779,6 +982,8 @@ class _ProductEditorDialogState extends State<_ProductEditorDialog> {
             description: _descriptionCtrl.text.trim(),
             inStock: _inStock,
             images: List<String>.unmodifiable(_images),
+            isCombo: _isCombo,
+            comboItems: finalComboItems,
           ),
         );
       } else {
@@ -790,6 +995,8 @@ class _ProductEditorDialogState extends State<_ProductEditorDialog> {
           description: _descriptionCtrl.text.trim(),
           inStock: _inStock,
           images: List<String>.unmodifiable(_images),
+          isCombo: _isCombo,
+          comboItems: finalComboItems,
         );
       }
       Get.back<void>();
@@ -1180,12 +1387,14 @@ class _ProductEditorDialogState extends State<_ProductEditorDialog> {
                     const SizedBox(height: 10),
                     TextField(
                       controller: _descriptionCtrl,
-                      maxLines: 3,
+                      maxLines: 2,
                       decoration: const InputDecoration(
                         labelText: 'Description (optional)',
                         alignLabelWithHint: true,
                       ),
                     ),
+                    const SizedBox(height: 12),
+                    _buildComboSection(),
                     const SizedBox(height: 12),
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -1270,6 +1479,206 @@ class _ProductEditorDialogState extends State<_ProductEditorDialog> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildComboSection() {
+    const comboStyle = StatusColors.orderAccepted;
+    final catalogOptions = _availableCatalogItems;
+    final itemsValueSum = _comboItems.fold<double>(
+      0,
+      (sum, item) => sum + (item.unitPrice * item.quantity),
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: _isCombo
+            ? comboStyle.background.withOpacity(0.32)
+            : const Color(0xFFF6F8FA),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: _isCombo ? comboStyle.border : const Color(0xFFDDE4EB),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            secondary: CircleAvatar(
+              radius: 16,
+              backgroundColor:
+                  _isCombo ? comboStyle.background : const Color(0xFFE2E8F0),
+              child: Icon(
+                Icons.layers_outlined,
+                size: 18,
+                color: _isCombo ? comboStyle.foreground : Colors.black54,
+              ),
+            ),
+            title: Text(
+              'Combo Product',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: _isCombo ? comboStyle.foreground : null,
+              ),
+            ),
+            subtitle: const Text(
+              'Bundle multiple products; orders & packing expand them automatically',
+              style: TextStyle(fontSize: 11.5),
+            ),
+            value: _isCombo,
+            onChanged: (v) => setState(() => _isCombo = v),
+          ),
+          if (_isCombo) ...[
+            const Divider(height: 16),
+            if (catalogOptions.isNotEmpty) ...[
+              DropdownButtonFormField<String>(
+                value: _selectedCatalogProductId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Add item from catalog',
+                  prefixIcon: Icon(Icons.playlist_add_outlined),
+                  isDense: true,
+                ),
+                items: [
+                  for (final p in catalogOptions)
+                    DropdownMenuItem<String>(
+                      value: p.docId,
+                      child: Text(
+                        '${p.name} (${AppFormatters.currency(p.price, compact: true)})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (docId) {
+                  if (docId == null) return;
+                  final match = catalogOptions.firstWhere(
+                    (p) => p.docId == docId,
+                  );
+                  _addCatalogItemToCombo(match);
+                },
+              ),
+              const SizedBox(height: 8),
+            ],
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _customItemCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Or type item name to include',
+                      hintText: 'e.g. Fresh Dish Wash',
+                      isDense: true,
+                    ),
+                    onSubmitted: (_) => _addCustomItemToCombo(),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.tonalIcon(
+                  onPressed: _addCustomItemToCombo,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Add'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (_comboItems.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Text(
+                  'No items added to this combo yet.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: comboStyle.foreground,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              )
+            else ...[
+              for (var i = 0; i < _comboItems.length; i++)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: comboStyle.border.withOpacity(0.75),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _comboItems[i].name,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              if (_comboItems[i].unitPrice > 0)
+                                Text(
+                                  '${AppFormatters.currency(_comboItems[i].unitPrice, compact: true)} each',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: Colors.black54,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => _updateComboItemQty(i, -1),
+                          icon: const Icon(Icons.remove_circle_outline, size: 18),
+                        ),
+                        Text(
+                          '${_comboItems[i].quantity}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                          ),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => _updateComboItemQty(i, 1),
+                          icon: const Icon(Icons.add_circle_outline, size: 18),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => setState(() => _comboItems.removeAt(i)),
+                          icon: Icon(
+                            Icons.delete_outline,
+                            size: 18,
+                            color: StatusColors.orderCancelled.accent,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              if (itemsValueSum > 0)
+                Text(
+                  'Individual items value: ${AppFormatters.currency(itemsValueSum)}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: comboStyle.foreground,
+                  ),
+                ),
+            ],
+          ],
+        ],
       ),
     );
   }

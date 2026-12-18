@@ -18,6 +18,7 @@ import 'package:nila_delivery/features/orders/data/models/order_model.dart';
 import 'package:nila_delivery/features/orders/domain/entities/order_entity.dart';
 import 'package:nila_delivery/features/orders/domain/repositories/orders_repository.dart';
 import 'package:nila_delivery/features/orders/presentation/controllers/orders_controller.dart';
+import 'package:nila_delivery/features/orders/presentation/widgets/order_items_list.dart';
 import 'package:nila_delivery/features/products/data/models/catalog_product_model.dart';
 import 'package:nila_delivery/features/products/domain/entities/catalog_product.dart';
 import 'package:nila_delivery/features/products/domain/repositories/products_repository.dart';
@@ -133,6 +134,8 @@ class _FakeProductsRepository implements ProductsRepository {
     required String description,
     required bool inStock,
     List<String> images = const [],
+    bool isCombo = false,
+    List<ComboProductItem> comboItems = const [],
   }) async {
     _products.add(
       CatalogProduct(
@@ -144,6 +147,8 @@ class _FakeProductsRepository implements ProductsRepository {
         description: description,
         inStock: inStock,
         images: images,
+        isCombo: isCombo,
+        comboItems: comboItems,
         createdAt: DateTime.now(),
       ),
     );
@@ -779,5 +784,103 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Create Product'), findsNWidgets(2));
     expect(find.text('Upload PNG / WebP'), findsOneWidget);
+    expect(find.text('Combo Product'), findsOneWidget);
+  });
+
+  testWidgets('Combo products expand ordered items in OrderItemsList & packing',
+      (tester) async {
+    final comboCatalog = CatalogProductModel.fromMap('monsoon_combo', {
+      'id': 'monsoon_combo',
+      'name': 'Monsoon Clean Combo',
+      'price': 249,
+      'category': 'Combos',
+      'description': 'Value pack',
+      'inStock': true,
+      'isCombo': true,
+      'comboItems': [
+        {'productId': 'dishwash', 'name': 'Fresh Dish Wash', 'quantity': 2},
+        {'productId': 'floor', 'name': 'Floor Cleaner', 'quantity': 1},
+      ],
+    });
+    expect(comboCatalog.isCombo, isTrue);
+    expect(comboCatalog.comboItems, hasLength(2));
+    expect(comboCatalog.totalComboPieces, 3);
+
+    final orderRepo = _FakeOrdersRepository([
+      OrderModel(
+        docId: 'ord_combo',
+        orderId: 'NHP-202',
+        customerName: 'Asha',
+        phoneNumber: '9876543210',
+        deliveryAddress: 'Kalpetta',
+        products: const [
+          ProductItem(
+            id: 'monsoon_combo',
+            name: 'Monsoon Clean Combo',
+            price: 249,
+            quantity: 2,
+            lineTotal: 498,
+          ),
+          ProductItem(
+            id: 'dishwash',
+            name: 'Fresh Dish Wash',
+            price: 149,
+            quantity: 1,
+            lineTotal: 149,
+          ),
+        ],
+        totalAmount: 647,
+        orderStatus: 'New',
+        deliveryStatus: 'New',
+        paymentStatus: 'Unpaid',
+        createdAt: DateTime.now(),
+      ),
+    ]);
+    final prodRepo = _FakeProductsRepository([comboCatalog]);
+    addTearDown(orderRepo.dispose);
+    addTearDown(prodRepo.dispose);
+
+    final ordersCtrl = Get.put(
+      OrdersController(repository: orderRepo, autoStart: false),
+      permanent: true,
+    );
+    final prodCtrl = Get.put(
+      ProductsController(repository: prodRepo, autoStart: false),
+      permanent: true,
+    );
+    ordersCtrl.startListening();
+    prodCtrl.startListening();
+    await Future<void>.delayed(Duration.zero);
+
+    // Daily packing expands 2x Monsoon Combo -> 4 Dish Wash + 2 Floor Cleaner,
+    // plus 1 standalone Dish Wash = 5 Dish Wash & 2 Floor Cleaner.
+    final packing = ordersCtrl.buildPackingList(activeOnly: true);
+    final dishPack = packing.firstWhere((e) => e.productId == 'dishwash');
+    final floorPack = packing.firstWhere((e) => e.productId == 'floor');
+    expect(dishPack.totalQuantity, 5);
+    expect(floorPack.totalQuantity, 2);
+    expect(
+      dishPack.orderBreakdowns.any((b) => b.viaCombo == 'Monsoon Clean Combo ×2'),
+      isTrue,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: OrderItemsList(
+            items: ordersCtrl.orders.first.products,
+            catalogProducts: prodCtrl.products,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('COMBO'), findsOneWidget);
+    expect(find.text('Monsoon Clean Combo'), findsOneWidget);
+    expect(find.text('Combo includes (for 2 combos):'), findsOneWidget);
+    expect(find.text('×4 pcs (2×2)'), findsOneWidget);
+    expect(find.text('×2 pcs (1×2)'), findsOneWidget);
+    expect(find.text('3 ordered · 7 pcs pack'), findsOneWidget);
   });
 }

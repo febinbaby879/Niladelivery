@@ -11,6 +11,7 @@ import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/responsive_layout.dart';
 import '../../../orders/presentation/controllers/orders_controller.dart';
 import '../../../orders/presentation/widgets/delivery_confirm_dialog.dart';
+import '../../../orders/presentation/widgets/order_items_list.dart';
 import '../../../orders/presentation/widgets/payment_dialog.dart';
 import '../controllers/location_route_controller.dart';
 
@@ -566,6 +567,18 @@ class _SelectedStopCard extends StatelessWidget {
               '${order.deliveryAddress}  •  ${stop.distanceFromOriginKm.toStringAsFixed(1)} km from start',
               style: const TextStyle(fontSize: 12, color: Colors.black54),
             ),
+            if (order.products.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 150),
+                child: SingleChildScrollView(
+                  child: OrderItemsList(
+                    items: order.products,
+                    compact: true,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,

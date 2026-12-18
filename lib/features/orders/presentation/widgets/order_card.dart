@@ -10,6 +10,7 @@ import '../../../../core/widgets/responsive_layout.dart';
 import '../../domain/entities/order_entity.dart';
 import '../controllers/orders_controller.dart';
 import 'delivery_confirm_dialog.dart';
+import 'order_items_list.dart';
 import 'payment_dialog.dart';
 
 class OrderCard extends StatelessWidget {
@@ -152,25 +153,9 @@ class OrderCard extends StatelessWidget {
                 style: const TextStyle(color: Colors.black87, fontSize: 13),
               ),
               const Divider(height: 20),
-              ...order.products.map(
-                (item) => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${item.name} × ${item.quantity} (${AppFormatters.currency(item.price, compact: true)})',
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                      ),
-                      Text(
-                        AppFormatters.currency(item.lineTotal),
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                    ],
-                  ),
-                ),
+              OrderItemsList(
+                items: order.products,
+                compact: true,
               ),
               const Divider(height: 20),
               _amountRow('Total amount', order.totalAmount),

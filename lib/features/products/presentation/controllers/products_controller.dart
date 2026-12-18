@@ -9,6 +9,7 @@ import '../../../orders/data/repositories/firestore_orders_repository.dart';
 import '../../data/repositories/firestore_products_repository.dart';
 import '../../domain/entities/catalog_product.dart';
 import '../../domain/repositories/products_repository.dart';
+import '../../../orders/domain/entities/order_entity.dart';
 
 class ProductsController extends GetxController {
   ProductsController({
@@ -28,6 +29,7 @@ class ProductsController extends GetxController {
   final errorMessage = RxnString();
   final searchQuery = ''.obs;
   final stockFilter = 'All'.obs;
+  final typeFilter = 'All'.obs; // 'All', 'Single', 'Combo'
 
   StreamSubscription<List<CatalogProduct>>? _sub;
   Worker? _authWorker;
@@ -98,15 +100,44 @@ class ProductsController extends GetxController {
   List<CatalogProduct> get filteredProducts {
     final q = searchQuery.value.trim().toLowerCase();
     final filter = stockFilter.value;
+    final kind = typeFilter.value;
     return products.where((p) {
       if (filter == 'In Stock' && !p.inStock) return false;
       if (filter == 'Out of Stock' && p.inStock) return false;
+      if (kind == 'Single' && p.isCombo) return false;
+      if (kind == 'Combo' && !p.isCombo) return false;
       if (q.isEmpty) return true;
       return p.name.toLowerCase().contains(q) ||
           p.id.toLowerCase().contains(q) ||
           p.category.toLowerCase().contains(q) ||
-          p.description.toLowerCase().contains(q);
+          p.description.toLowerCase().contains(q) ||
+          p.comboItems.any(
+            (ci) =>
+                ci.name.toLowerCase().contains(q) ||
+                ci.productId.toLowerCase().contains(q),
+          );
     }).toList();
+  }
+
+  CatalogProduct? findProductForOrderItem(ProductItem item) {
+    final itemId = item.id.trim().toLowerCase();
+    if (itemId.isNotEmpty) {
+      for (final p in products) {
+        if (p.id.trim().toLowerCase() == itemId ||
+            p.docId.trim().toLowerCase() == itemId) {
+          return p;
+        }
+      }
+    }
+    final itemName = item.name.trim().toLowerCase();
+    if (itemName.isNotEmpty) {
+      for (final p in products) {
+        if (p.name.trim().toLowerCase() == itemName) {
+          return p;
+        }
+      }
+    }
+    return null;
   }
 
   Future<void> addProduct({
@@ -117,6 +148,8 @@ class ProductsController extends GetxController {
     required String description,
     required bool inStock,
     List<String> images = const [],
+    bool isCombo = false,
+    List<ComboProductItem> comboItems = const [],
   }) async {
     isSaving.value = true;
     try {
@@ -128,6 +161,8 @@ class ProductsController extends GetxController {
         description: description,
         inStock: inStock,
         images: images,
+        isCombo: isCombo,
+        comboItems: comboItems,
       );
       if (_sub == null) {
         await refreshProducts();
@@ -186,6 +221,8 @@ class ProductsController extends GetxController {
               'description': p.description,
               'inStock': p.inStock,
               'images': p.images,
+              'isCombo': p.isCombo,
+              'comboItems': p.comboItems.map((e) => e.toMap()).toList(),
               'createdAt': p.createdAt.toIso8601String(),
               'updatedAt': p.updatedAt?.toIso8601String(),
             },

@@ -65,6 +65,8 @@ class FirestoreProductsRepository implements ProductsRepository {
     required String description,
     required bool inStock,
     List<String> images = const [],
+    bool isCombo = false,
+    List<ComboProductItem> comboItems = const [],
   }) async {
     try {
       final docRef = _productsRef.doc(id);
@@ -76,6 +78,8 @@ class FirestoreProductsRepository implements ProductsRepository {
         'description': description,
         'inStock': inStock,
         'images': images,
+        'isCombo': isCombo,
+        'comboItems': comboItems.map((e) => e.toMap()).toList(),
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
@@ -98,6 +102,8 @@ class FirestoreProductsRepository implements ProductsRepository {
         'description': product.description,
         'inStock': product.inStock,
         'images': product.images,
+        'isCombo': product.isCombo,
+        'comboItems': product.comboItems.map((e) => e.toMap()).toList(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
       AppLogger.info(

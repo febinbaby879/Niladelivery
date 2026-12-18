@@ -1,4 +1,5 @@
 import '../../../../core/constants/app_constants.dart';
+import '../../../products/domain/entities/catalog_product.dart';
 
 class ProductItem {
   const ProductItem({
@@ -7,6 +8,8 @@ class ProductItem {
     required this.price,
     required this.quantity,
     required this.lineTotal,
+    this.isCombo = false,
+    this.comboItems = const [],
   });
 
   final String id;
@@ -14,6 +17,8 @@ class ProductItem {
   final double price;
   final int quantity;
   final double lineTotal;
+  final bool isCombo;
+  final List<ComboProductItem> comboItems;
 }
 
 class PaymentRecord {

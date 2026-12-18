@@ -12,6 +12,8 @@ class CatalogProductModel extends CatalogProduct {
     required super.inStock,
     required super.createdAt,
     super.images = const [],
+    super.isCombo = false,
+    super.comboItems = const [],
     super.updatedAt,
   });
 
@@ -30,6 +32,10 @@ class CatalogProductModel extends CatalogProduct {
     final price = rawPrice is num
         ? rawPrice.toDouble()
         : double.tryParse(rawPrice?.toString() ?? '') ?? 0.0;
+    final comboItems = parseComboItems(data['comboItems']);
+    final isCombo =
+        (data['isCombo'] is bool ? data['isCombo'] as bool : false) ||
+            comboItems.isNotEmpty;
 
     return CatalogProductModel(
       docId: docId,
@@ -45,8 +51,21 @@ class CatalogProductModel extends CatalogProduct {
       inStock: data['inStock'] is bool ? data['inStock'] as bool : true,
       createdAt: _parseDate(data['createdAt']) ?? DateTime.now(),
       images: _parseImages(data),
+      isCombo: isCombo,
+      comboItems: comboItems,
       updatedAt: _parseDate(data['updatedAt']),
     );
+  }
+
+  static List<ComboProductItem> parseComboItems(Object? raw) {
+    if (raw is! Iterable) return const [];
+    final items = <ComboProductItem>[];
+    for (final entry in raw) {
+      if (entry is Map) {
+        items.add(ComboProductItem.fromMap(Map<String, dynamic>.from(entry)));
+      }
+    }
+    return items;
   }
 
   static List<String> _parseImages(Map<String, dynamic> data) {

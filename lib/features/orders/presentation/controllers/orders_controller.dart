@@ -6,6 +6,8 @@ import '../../../../core/utils/app_logger.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../authentication/presentation/controllers/auth_controller.dart';
 import '../../../delivery/presentation/controllers/location_route_controller.dart';
+import '../../../products/domain/entities/catalog_product.dart';
+import '../../../products/presentation/controllers/products_controller.dart';
 import '../../data/models/order_model.dart';
 import '../../data/repositories/firestore_orders_repository.dart';
 import '../../domain/entities/order_entity.dart';
@@ -17,12 +19,14 @@ class PackingOrderBreakdown {
     required this.docId,
     required this.customerName,
     required this.quantity,
+    this.viaCombo,
   });
 
   final String orderId;
   final String docId;
   final String customerName;
   final int quantity;
+  final String? viaCombo;
 }
 
 class PackingItemSummary {
@@ -233,7 +237,13 @@ class OrdersController extends GetxController {
   List<PackingItemSummary> buildPackingList({
     DateTime? dateFilter,
     bool activeOnly = true,
+    List<CatalogProduct>? catalogProducts,
   }) {
+    final catalog = catalogProducts ??
+        (Get.isRegistered<ProductsController>()
+            ? Get.find<ProductsController>().products.toList(growable: false)
+            : const <CatalogProduct>[]);
+
     final filtered = orders.where((o) {
       if (activeOnly && !o.isActive) return false;
       if (!activeOnly && o.isCancelled) return false;
@@ -249,29 +259,66 @@ class OrdersController extends GetxController {
     });
 
     final grouped = <String, _PackingAccumulator>{};
+    void addEntry({
+      required String id,
+      required String name,
+      required int quantity,
+      required double value,
+      required OrderEntity order,
+      String? viaCombo,
+    }) {
+      final key =
+          id.trim().isNotEmpty ? id.trim().toLowerCase() : name.trim().toLowerCase();
+      final acc = grouped.putIfAbsent(
+        key,
+        () => _PackingAccumulator(
+          productKey: key,
+          productId: id,
+          productName: name,
+        ),
+      );
+      acc.totalQuantity += quantity;
+      acc.totalValue += value;
+      acc.breakdowns.add(
+        PackingOrderBreakdown(
+          orderId: order.orderId,
+          docId: order.docId,
+          customerName: order.customerName,
+          quantity: quantity,
+          viaCombo: viaCombo,
+        ),
+      );
+    }
+
     for (final order in filtered) {
       for (final item in order.products) {
-        final key = item.id.trim().isNotEmpty
-            ? item.id.trim().toLowerCase()
-            : item.name.trim().toLowerCase();
-        final acc = grouped.putIfAbsent(
-          key,
-          () => _PackingAccumulator(
-            productKey: key,
-            productId: item.id,
-            productName: item.name,
-          ),
-        );
-        acc.totalQuantity += item.quantity;
-        acc.totalValue += item.lineTotal;
-        acc.breakdowns.add(
-          PackingOrderBreakdown(
-            orderId: order.orderId,
-            docId: order.docId,
-            customerName: order.customerName,
+        final subItems = _resolveComboItemsForPacking(item, catalog);
+        if (subItems.isNotEmpty) {
+          final totalComboSubQty =
+              subItems.fold<int>(0, (sum, sub) => sum + sub.quantity);
+          for (final sub in subItems) {
+            final expandedQty = item.quantity * sub.quantity;
+            final shareValue = totalComboSubQty > 0
+                ? item.lineTotal * (sub.quantity / totalComboSubQty)
+                : 0.0;
+            addEntry(
+              id: sub.productId,
+              name: sub.name,
+              quantity: expandedQty,
+              value: shareValue,
+              order: order,
+              viaCombo: '${item.name} ×${item.quantity}',
+            );
+          }
+        } else {
+          addEntry(
+            id: item.id,
+            name: item.name,
             quantity: item.quantity,
-          ),
-        );
+            value: item.lineTotal,
+            order: order,
+          );
+        }
       }
     }
 
@@ -289,6 +336,26 @@ class OrdersController extends GetxController {
         .toList()
       ..sort((a, b) => b.totalQuantity.compareTo(a.totalQuantity));
     return result;
+  }
+
+  static List<ComboProductItem> _resolveComboItemsForPacking(
+    ProductItem item,
+    List<CatalogProduct> catalog,
+  ) {
+    if (item.comboItems.isNotEmpty) return item.comboItems;
+    final itemId = item.id.trim().toLowerCase();
+    final itemName = item.name.trim().toLowerCase();
+    for (final p in catalog) {
+      final matchesId = itemId.isNotEmpty &&
+          (p.id.trim().toLowerCase() == itemId ||
+              p.docId.trim().toLowerCase() == itemId);
+      final matchesName =
+          itemName.isNotEmpty && p.name.trim().toLowerCase() == itemName;
+      if ((matchesId || matchesName) && (p.isCombo || p.comboItems.isNotEmpty)) {
+        return p.comboItems;
+      }
+    }
+    return const [];
   }
 
   OrderEntity? findByDocId(String docId) {
